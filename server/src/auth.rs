@@ -163,11 +163,6 @@ pub async fn verify_and_login(
     let nonce = extract_nonce(&payload.message)
         .ok_or_else(|| anyhow::anyhow!("Nonce not found in message"))?;
 
-    state
-        .get_nonce(&nonce)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("Invalid or expired nonce"))?;
-
     let signature = Signature::from_str(&payload.signature)
         .map_err(|_| anyhow::anyhow!("Invalid signature format"))?;
 
@@ -178,6 +173,13 @@ pub async fn verify_and_login(
     if recovered.to_string().to_lowercase() != payload.address.to_lowercase() {
         return Err(anyhow::anyhow!("Signature verification failed").into());
     }
+
+    // Consumed only after the signature checks out, so a forged request
+    // can't burn the nonce of someone mid-login.
+    state
+        .take_nonce(&nonce)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("Invalid or expired nonce"))?;
 
     let user = match state.get_user_by_address(&payload.address).await? {
         Some(u) => u,

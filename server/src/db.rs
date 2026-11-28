@@ -132,16 +132,35 @@ impl AppState {
         Ok(())
     }
 
-    pub async fn get_nonce(&self, value: &str) -> Result<Option<Nonce>> {
+    /// Deletes the nonce while reading it, so a signed message logs in once.
+    pub async fn take_nonce(&self, value: &str) -> Result<Option<Nonce>> {
         let mut result = self
             .database
             .query(
                 "DELETE nonce WHERE exp < time::now() RETURN BEFORE;
-                 SELECT * FROM nonce WHERE value = type::string($value);",
+                 DELETE nonce WHERE value = type::string($value) RETURN BEFORE;",
             )
             .bind(("value", value.to_string()))
             .await?;
         let nonces: Vec<Nonce> = result.take(1)?;
         Ok(nonces.into_iter().next())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    #[ignore = "needs SurrealDB at SURREALDB_ADDRESS (default localhost:8000)"]
+    async fn nonce_logs_in_only_once() {
+        let address = std::env::var("SURREALDB_ADDRESS").unwrap_or_else(|_| "localhost:8000".to_string());
+        let state = AppState::new(&address, "root", "root", "escrow", "test", String::new(), Address::ZERO)
+            .await
+            .unwrap();
+        state.save_nonce("single-use-test").await.unwrap();
+
+        assert!(state.take_nonce("single-use-test").await.unwrap().is_some());
+        assert!(state.take_nonce("single-use-test").await.unwrap().is_none());
     }
 }
