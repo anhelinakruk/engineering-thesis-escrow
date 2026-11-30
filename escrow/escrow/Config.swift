@@ -48,7 +48,7 @@ enum AppConfig {
     static var escrowContract: String {
         switch network {
         case .anvil: return "0x5FbDB2315678afecb367f032d93F642f64180aa3"
-        case .sepolia: return "0x9c5776bcF1f1eA263D35a73Eca07112ff132EA12"
+        case .sepolia: return "0x40223f6b4E999F34c9e2A68Af64AeEa20B75eae6"
         }
     }
 }

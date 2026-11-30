@@ -43,9 +43,15 @@ protocol EscrowService {
     func balanceWei() async throws -> String
     func pendingWithdrawalWei() async throws -> String
 
+    /// True when `joinKey` (from a link) is the escrow's invite key.
+    func isInviteKey(_ joinKey: String, for escrow: Escrow) -> Bool
+
     // MARK: Writes
-    /// Creates and funds a new escrow; returns the id to share with the seller.
-    func createEscrow(amountWei: String) async throws -> UInt64
+    /// Creates and funds a new escrow committed to `terms` (trimmed, may be
+    /// empty); returns the id to share with the seller.
+    func createEscrow(amountWei: String, terms: String) async throws -> UInt64
+    /// Seller joins with the invite key from the link.
+    func join(id: UInt64, joinKey: String) async throws
     /// Write-once deal terms; only the escrow's buyer may set them.
     func saveDescription(_ description: String, escrowId: UInt64) async throws
     func perform(_ action: EscrowAction, id: UInt64) async throws
@@ -65,23 +71,39 @@ struct AlloyEscrowService: EscrowService {
     }
 
     func listEscrows() async throws -> [Escrow] {
-        let escrows = try await mapErrors {
+        let infos = try await mapErrors {
             try await listEscrowsFor(rpcUrl: rpcURL, contract: contract, address: myAddress)
-                .map(Escrow.init)
         }
-        return await withDescriptions(escrows)
+        let escrows = await withDescriptions(infos.map(Escrow.init), committedTo: infos)
+        return escrows.map { escrow in
+            var escrow = escrow
+            escrow.joinKey = keychain.read(joinKeyName(escrow.id))
+            return escrow
+        }
     }
 
     func escrow(id: UInt64, inviteKey: String?) async throws -> Escrow {
-        var escrow = try await mapErrors {
-            Escrow(try await getEscrow(rpcUrl: rpcURL, contract: contract, id: id))
+        let info = try await mapErrors {
+            try await getEscrow(rpcUrl: rpcURL, contract: contract, id: id)
         }
-        escrow = await withDescriptions([escrow])[0]
+        var escrow = await withDescriptions([Escrow(info)], committedTo: [info])[0]
         if escrow.description == nil, let inviteKey,
-           let token = keychain.read(WalletKeychainKeys.token) {
-            escrow.description = try? await backend.inviteDescription(escrowId: id, key: inviteKey, token: token)
+           let token = keychain.read(WalletKeychainKeys.token),
+           let description = try? await backend.inviteDescription(escrowId: id, key: inviteKey, token: token),
+           termsHash(description: description) == info.termsHash {
+            escrow.description = description
         }
+        escrow.joinKey = keychain.read(joinKeyName(id))
         return escrow
+    }
+
+    func isInviteKey(_ joinKey: String, for escrow: Escrow) -> Bool {
+        (try? inviteKeyAddress(privateKey: joinKey)).map { sameAddress($0, escrow.inviteSigner) } ?? false
+    }
+
+    /// Keychain entry for the invite key of one of my escrows on this contract.
+    private func joinKeyName(_ id: UInt64) -> String {
+        "invite_key_\(contract.lowercased())_\(id)"
     }
 
     func saveDescription(_ description: String, escrowId: UInt64) async throws {
@@ -92,15 +114,21 @@ struct AlloyEscrowService: EscrowService {
     }
 
     /// Descriptions are a nice-to-have: if the backend is unreachable the
-    /// escrows still show, just without their terms.
-    private func withDescriptions(_ escrows: [Escrow]) async -> [Escrow] {
+    /// escrows still show, just without their terms. A description that
+    /// doesn't hash to what the buyer committed to on-chain is dropped, so a
+    /// tampered backend can't show different terms.
+    private func withDescriptions(_ escrows: [Escrow], committedTo infos: [EscrowInfo]) async -> [Escrow] {
         guard let token = keychain.read(WalletKeychainKeys.token),
               let descriptions = try? await backend.descriptions(escrowIds: escrows.map(\.id), token: token)
         else { return escrows }
+        let committed = Dictionary(uniqueKeysWithValues: infos.map { ($0.id, $0.termsHash) })
         return escrows.map { escrow in
             var escrow = escrow
-            escrow.description = descriptions[escrow.id]?.description
             escrow.inviteKey = descriptions[escrow.id]?.inviteKey
+            if let description = descriptions[escrow.id]?.description,
+               termsHash(description: description) == committed[escrow.id] {
+                escrow.description = description
+            }
             return escrow
         }
     }
@@ -115,12 +143,23 @@ struct AlloyEscrowService: EscrowService {
         }
     }
 
-    func createEscrow(amountWei: String) async throws -> UInt64 {
+    func createEscrow(amountWei: String, terms: String) async throws -> UInt64 {
         let mnemonic = try mnemonic()
-        return try await mapErrors {
+        let invite = generateInviteKey()
+        let id = try await mapErrors {
             try await AlloySwift.createEscrow(
-                mnemonic: mnemonic, rpcUrl: rpcURL, contract: contract, amountWei: amountWei
+                mnemonic: mnemonic, rpcUrl: rpcURL, contract: contract, amountWei: amountWei,
+                inviteSigner: invite.address, termsHash: termsHash(description: terms)
             )
+        }
+        keychain.save(invite.privateKey, for: joinKeyName(id))
+        return id
+    }
+
+    func join(id: UInt64, joinKey: String) async throws {
+        let mnemonic = try mnemonic()
+        _ = try await mapErrors {
+            try await joinEscrow(mnemonic: mnemonic, rpcUrl: rpcURL, contract: contract, id: id, inviteKey: joinKey)
         }
     }
 
@@ -196,7 +235,8 @@ private extension Escrow {
             amountWei: info.amountWei,
             state: EscrowState(info.state),
             shipDeadline: info.shipDeadline.map { Date(timeIntervalSince1970: TimeInterval($0)) },
-            confirmDeadline: info.confirmDeadline.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+            confirmDeadline: info.confirmDeadline.map { Date(timeIntervalSince1970: TimeInterval($0)) },
+            inviteSigner: info.inviteSigner
         )
     }
 }
@@ -210,6 +250,7 @@ private extension EscrowState {
         case .completed: self = .completed
         case .disputed: self = .disputed
         case .refunded: self = .refunded
+        case .resolved: self = .resolved
         }
     }
 }
@@ -217,7 +258,6 @@ private extension EscrowState {
 private extension EscrowAction {
     var alloy: AlloySwift.EscrowAction {
         switch self {
-        case .join: return .join
         case .cancel: return .cancel
         case .markShipped: return .markShipped
         case .confirmReceipt: return .confirmReceipt

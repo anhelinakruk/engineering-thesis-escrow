@@ -35,7 +35,7 @@ final class EscrowViewModel: ObservableObject {
     }
 
     var history: [Escrow] {
-        escrows.filter { [.completed, .refunded].contains($0.state) }
+        escrows.filter { [.completed, .refunded, .resolved].contains($0.state) }
     }
 
     /// `silent` is for background polling: a dropped connection shouldn't pop
@@ -78,22 +78,33 @@ final class EscrowViewModel: ObservableObject {
         }
     }
 
-    /// Handles `escrow://join/<id>?k=<invite key>`; anything else is ignored.
+    /// Handles `escrow://join/<id>?k=<description key>&j=<invite key>`;
+    /// anything else is ignored.
     func open(_ url: URL) async {
         guard url.scheme == "escrow", url.host == "join",
               let id = UInt64(url.lastPathComponent)
         else { return }
-        let key = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-            .queryItems?.first { $0.name == "k" }?.value
-        guard let escrow = await escrow(id: id, inviteKey: key) else { return }
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+        let key = query?.first { $0.name == "k" }?.value
+        let joinKey = query?.first { $0.name == "j" }?.value
+        guard var escrow = await escrow(id: id, inviteKey: key) else { return }
         // Say why up front instead of offering a Join the contract would reject.
         if escrow.isBuyer(myAddress) {
             errorMessage = "This is your own escrow. Share the link with the seller."
         } else if escrow.state != .funded || escrow.seller != nil {
             errorMessage = "This escrow is no longer open to join."
-        } else {
+        } else if let joinKey, service.isInviteKey(joinKey, for: escrow) {
+            escrow.joinKey = joinKey
             invite = escrow
+        } else {
+            errorMessage = "This invite link is incomplete. Ask the buyer to share it again."
         }
+    }
+
+    /// Returns true on success.
+    func join(_ escrow: Escrow) async -> Bool {
+        guard let joinKey = escrow.joinKey else { return false }
+        return await send { try await service.join(id: escrow.id, joinKey: joinKey) } != nil
     }
 
     /// Returns the new escrow's id, or nil if it failed (errorMessage is set).
@@ -107,7 +118,7 @@ final class EscrowViewModel: ObservableObject {
         let terms = description.trimmingCharacters(in: .whitespacesAndNewlines)
         var descriptionError: Error?
         let id = await send {
-            let id = try await service.createEscrow(amountWei: wei)
+            let id = try await service.createEscrow(amountWei: wei, terms: terms)
             if !terms.isEmpty {
                 do {
                     try await service.saveDescription(terms, escrowId: id)

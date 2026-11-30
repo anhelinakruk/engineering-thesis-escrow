@@ -18,11 +18,13 @@ enum EscrowState: String {
     case completed
     case disputed
     case refunded
+    /// The arbiter split the amount between both parties.
+    case resolved
 }
 
-/// State-changing calls on an existing escrow (everything except create and withdraw).
+/// State-changing calls on an existing escrow (everything except create,
+/// join and withdraw).
 enum EscrowAction {
-    case join
     case cancel
     case markShipped
     case confirmReceipt
@@ -44,6 +46,11 @@ struct Escrow: Identifiable, Hashable {
     /// Secret that lets the invite link's holder read `description`; the
     /// backend hands it only to the buyer.
     var inviteKey: String? = nil
+    /// Address of the key that may sign a seller in; set at creation.
+    var inviteSigner: EthAddress = ""
+    /// Private half of that key. The buyer's device keeps it to share the
+    /// link again; a seller gets it from the link.
+    var joinKey: String? = nil
 }
 
 /// Exact ETH <-> wei conversion. Decimal, not Double: amounts are money and

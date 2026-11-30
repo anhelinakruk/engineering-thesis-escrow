@@ -25,7 +25,7 @@ struct TransactionDetailView: View {
 
     /// The last step names how the deal ended.
     private var steps: [String] {
-        ["Created", "Funded", "Sent", transaction.state == .refunded ? "Refunded" : "Completed"]
+        ["Created", "Funded", "Sent", transaction.state == .completed ? "Completed" : transaction.state.label]
     }
 
     @State private var showingInviteLink = false
@@ -282,7 +282,7 @@ struct TransactionDetailView: View {
         case .created: return 0
         case .funded: return 1
         case .shipped, .disputed: return 2
-        case .completed, .refunded: return 3
+        case .completed, .refunded, .resolved: return 3
         }
     }
 
@@ -299,6 +299,7 @@ struct TransactionDetailView: View {
         case .completed: return "The deal is complete. The funds were released to the seller."
         case .refunded: return "The funds were returned to the buyer."
         case .disputed: return "A dispute is under review by the arbiter."
+        case .resolved: return "The arbiter split the funds between the buyer and the seller."
         }
     }
 
@@ -317,7 +318,7 @@ struct TransactionDetailView: View {
             return DetailAction(action: .refundExpired, title: "Reclaim funds",
                                 confirmation: "The seller missed the shipping deadline. Your funds come back to you.",
                                 icon: "arrow.uturn.backward.circle")
-        case (.funded, false):
+        case (.funded, false) where !passed(transaction.shipDeadline):
             return DetailAction(action: .markShipped, title: "Mark as shipped",
                                 confirmation: "The buyer then has 7 days to confirm receipt.",
                                 icon: "shippingbox")

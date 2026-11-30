@@ -68,5 +68,12 @@ final class escrowTests: XCTestCase {
         XCTAssertEqual(url.absoluteString, "escrow://join/7?k=qMJaOZ9PBqPgVj5j4")
         XCTAssertEqual(url.host, "join")
         XCTAssertEqual(url.lastPathComponent, "7")
+
+        // The invite key that signs the seller in rides along too.
+        escrow.joinKey = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d"
+        XCTAssertEqual(
+            escrow.inviteURL.absoluteString,
+            "escrow://join/7?k=qMJaOZ9PBqPgVj5j4&j=0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d"
+        )
     }
 }

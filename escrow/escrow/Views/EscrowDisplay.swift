@@ -62,6 +62,7 @@ extension EscrowState {
         case .completed: return "Completed"
         case .refunded: return "Refunded"
         case .disputed: return "Disputed"
+        case .resolved: return "Resolved"
         }
     }
 
@@ -73,6 +74,7 @@ extension EscrowState {
         case .shipped: return Color(red: 0.40, green: 0.60, blue: 0.90)
         case .refunded: return Color(red: 0.90, green: 0.40, blue: 0.45)
         case .disputed: return Color(red: 0.90, green: 0.62, blue: 0.30)
+        case .resolved: return Color(red: 0.62, green: 0.55, blue: 0.85)
         }
     }
 }
@@ -85,15 +87,16 @@ extension Escrow {
         isBuyer(me) ? seller : buyer
     }
 
-    /// The key rides along so the link's holder can read the terms.
+    /// `k` lets the link's holder read the terms; `j` is the invite key
+    /// that signs them in as the seller, so only the link's holder can join.
     var inviteURL: URL {
         var components = URLComponents()
         components.scheme = "escrow"
         components.host = "join"
         components.path = "/\(id)"
-        if let inviteKey {
-            components.queryItems = [URLQueryItem(name: "k", value: inviteKey)]
-        }
+        components.queryItems = [("k", inviteKey), ("j", joinKey)]
+            .compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }
+        if components.queryItems?.isEmpty == true { components.queryItems = nil }
         return components.url!
     }
 }

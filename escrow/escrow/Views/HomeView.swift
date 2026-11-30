@@ -84,7 +84,7 @@ struct HomeView: View {
         }
         .sheet(item: $vm.invite) { escrow in
             JoinTransactionView(escrow: escrow, onJoin: {
-                if await vm.perform(.join, id: escrow.id) {
+                if await vm.join(escrow) {
                     vm.invite = nil
                 }
             })
