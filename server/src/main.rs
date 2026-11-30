@@ -10,7 +10,7 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use alloy::primitives::Address;
+use alloy::primitives::{keccak256, Address, B256};
 use db::AppState;
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
@@ -91,8 +91,9 @@ fn validate_description(raw: &str) -> Result<&str, &'static str> {
 
 /// `POST /api/escrows/:id/description` — the buyer attaches the deal terms
 /// once. JWT-gated, and the caller must be the escrow's buyer on-chain, so
-/// nobody else can put words in the buyer's mouth. Write-once: terms can't
-/// change after the seller has seen them.
+/// nobody else can put words in the buyer's mouth. The text must hash to the
+/// terms hash the buyer committed to in the contract, so not even whoever runs
+/// this server can store different terms.
 async fn save_description(
     claims: Claims,
     State(state): State<AppState>,
@@ -109,11 +110,14 @@ async fn save_description(
         Ok(None) => return error(StatusCode::UNAUTHORIZED, "unknown user"),
         Err(e) => return internal_error(e),
     };
-    let buyer = match chain::escrow_parties(&state.rpc_url, state.escrow_contract, escrow_id).await {
-        Ok((buyer, _)) => buyer,
+    let onchain = match chain::escrow_record(&state.rpc_url, state.escrow_contract, escrow_id).await {
+        Ok(record) => record,
         Err(e) => return internal_error(e),
     };
-    if let Err((status, why)) = check_can_describe(&caller, buyer) {
+    if let Err((status, why)) = check_can_describe(&caller, onchain.buyer) {
+        return error(status, why);
+    }
+    if let Err((status, why)) = check_matches_terms(description, onchain.terms_hash) {
         return error(status, why);
     }
 
@@ -140,6 +144,13 @@ fn check_can_describe(caller: &str, buyer: Address) -> Result<(), (StatusCode, &
     }
     if !is(buyer, caller) {
         return Err((StatusCode::FORBIDDEN, "only the buyer can describe the escrow"));
+    }
+    Ok(())
+}
+
+fn check_matches_terms(description: &str, terms_hash: B256) -> Result<(), (StatusCode, &'static str)> {
+    if keccak256(description.as_bytes()) != terms_hash {
+        return Err((StatusCode::BAD_REQUEST, "description does not match the terms hash in the contract"));
     }
     Ok(())
 }
@@ -209,12 +220,12 @@ async fn get_descriptions(
     // ponytail: one RPC read per described escrow; fine for a wallet's own list.
     let mut visible = Vec::new();
     for row in rows {
-        let (buyer, seller) =
-            match chain::escrow_parties(&state.rpc_url, state.escrow_contract, row.escrow_id as u64).await {
-                Ok(parties) => parties,
+        let onchain =
+            match chain::escrow_record(&state.rpc_url, state.escrow_contract, row.escrow_id as u64).await {
+                Ok(record) => record,
                 Err(e) => return internal_error(e),
             };
-        if let Some(reader) = description_reader(&caller, buyer, seller) {
+        if let Some(reader) = description_reader(&caller, onchain.buyer, onchain.seller) {
             visible.push(DescriptionResponse {
                 escrow_id: row.escrow_id,
                 description: row.description,
@@ -305,6 +316,18 @@ mod tests {
             check_can_describe(&lower(BUYER), Address::ZERO).unwrap_err().0,
             StatusCode::NOT_FOUND
         );
+    }
+
+    #[test]
+    fn description_must_match_the_committed_hash() {
+        let terms = "MacBook Pro 14, used";
+        assert_eq!(check_matches_terms(terms, keccak256(terms.as_bytes())), Ok(()));
+        assert_eq!(
+            check_matches_terms("MacBook Pro 14, new", keccak256(terms.as_bytes())).unwrap_err().0,
+            StatusCode::BAD_REQUEST
+        );
+        // No hash committed means no description can be attached.
+        assert!(check_matches_terms(terms, B256::ZERO).is_err());
     }
 
     #[test]
