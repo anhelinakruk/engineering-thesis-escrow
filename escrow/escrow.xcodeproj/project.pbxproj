@@ -19,19 +19,11 @@
 			remoteGlobalIDString = 5CC08A0E2FE86A2D00DFBC31;
 			remoteInfo = escrow;
 		};
-		5CC08A292FE86A2E00DFBC31 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 5CC08A072FE86A2D00DFBC31 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 5CC08A0E2FE86A2D00DFBC31;
-			remoteInfo = escrow;
-		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		5CC08A0F2FE86A2D00DFBC31 /* escrow.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = escrow.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		5CC08A1E2FE86A2E00DFBC31 /* escrowTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = escrowTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		5CC08A282FE86A2E00DFBC31 /* escrowUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = escrowUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -43,11 +35,6 @@
 		5CC08A212FE86A2E00DFBC31 /* escrowTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = escrowTests;
-			sourceTree = "<group>";
-		};
-		5CC08A2B2FE86A2E00DFBC31 /* escrowUITests */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = escrowUITests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -69,13 +56,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		5CC08A252FE86A2E00DFBC31 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -84,7 +64,6 @@
 			children = (
 				5CC08A112FE86A2D00DFBC31 /* escrow */,
 				5CC08A212FE86A2E00DFBC31 /* escrowTests */,
-				5CC08A2B2FE86A2E00DFBC31 /* escrowUITests */,
 				5CC08A102FE86A2D00DFBC31 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -94,7 +73,6 @@
 			children = (
 				5CC08A0F2FE86A2D00DFBC31 /* escrow.app */,
 				5CC08A1E2FE86A2E00DFBC31 /* escrowTests.xctest */,
-				5CC08A282FE86A2E00DFBC31 /* escrowUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -149,29 +127,6 @@
 			productReference = 5CC08A1E2FE86A2E00DFBC31 /* escrowTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
-		5CC08A272FE86A2E00DFBC31 /* escrowUITests */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 5CC08A382FE86A2E00DFBC31 /* Build configuration list for PBXNativeTarget "escrowUITests" */;
-			buildPhases = (
-				5CC08A242FE86A2E00DFBC31 /* Sources */,
-				5CC08A252FE86A2E00DFBC31 /* Frameworks */,
-				5CC08A262FE86A2E00DFBC31 /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				5CC08A2A2FE86A2E00DFBC31 /* PBXTargetDependency */,
-			);
-			fileSystemSynchronizedGroups = (
-				5CC08A2B2FE86A2E00DFBC31 /* escrowUITests */,
-			);
-			name = escrowUITests;
-			packageProductDependencies = (
-			);
-			productName = escrowUITests;
-			productReference = 5CC08A282FE86A2E00DFBC31 /* escrowUITests.xctest */;
-			productType = "com.apple.product-type.bundle.ui-testing";
-		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -186,10 +141,6 @@
 						CreatedOnToolsVersion = 26.4.1;
 					};
 					5CC08A1D2FE86A2E00DFBC31 = {
-						CreatedOnToolsVersion = 26.4.1;
-						TestTargetID = 5CC08A0E2FE86A2D00DFBC31;
-					};
-					5CC08A272FE86A2E00DFBC31 = {
 						CreatedOnToolsVersion = 26.4.1;
 						TestTargetID = 5CC08A0E2FE86A2D00DFBC31;
 					};
@@ -214,7 +165,6 @@
 			targets = (
 				5CC08A0E2FE86A2D00DFBC31 /* escrow */,
 				5CC08A1D2FE86A2E00DFBC31 /* escrowTests */,
-				5CC08A272FE86A2E00DFBC31 /* escrowUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -228,13 +178,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		5CC08A1C2FE86A2E00DFBC31 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		5CC08A262FE86A2E00DFBC31 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -258,13 +201,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		5CC08A242FE86A2E00DFBC31 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -272,11 +208,6 @@
 			isa = PBXTargetDependency;
 			target = 5CC08A0E2FE86A2D00DFBC31 /* escrow */;
 			targetProxy = 5CC08A1F2FE86A2E00DFBC31 /* PBXContainerItemProxy */;
-		};
-		5CC08A2A2FE86A2E00DFBC31 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 5CC08A0E2FE86A2D00DFBC31 /* escrow */;
-			targetProxy = 5CC08A292FE86A2E00DFBC31 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -516,46 +447,6 @@
 			};
 			name = Release;
 		};
-		5CC08A392FE86A2E00DFBC31 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = NRFZAB2MH6;
-				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = anhelinakruk.escrowUITests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				STRING_CATALOG_GENERATE_SYMBOLS = NO;
-				SWIFT_APPROACHABLE_CONCURRENCY = YES;
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_TARGET_NAME = escrow;
-			};
-			name = Debug;
-		};
-		5CC08A3A2FE86A2E00DFBC31 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = NRFZAB2MH6;
-				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = anhelinakruk.escrowUITests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				STRING_CATALOG_GENERATE_SYMBOLS = NO;
-				SWIFT_APPROACHABLE_CONCURRENCY = YES;
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_TARGET_NAME = escrow;
-			};
-			name = Release;
-		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -582,15 +473,6 @@
 			buildConfigurations = (
 				5CC08A362FE86A2E00DFBC31 /* Debug */,
 				5CC08A372FE86A2E00DFBC31 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		5CC08A382FE86A2E00DFBC31 /* Build configuration list for PBXNativeTarget "escrowUITests" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				5CC08A392FE86A2E00DFBC31 /* Debug */,
-				5CC08A3A2FE86A2E00DFBC31 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
