@@ -2,6 +2,8 @@
 pragma solidity ^0.8.20;
 
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 
 /// @title Escrow — decentralized escrow for peer-to-peer commerce
 /// @notice Holds buyer funds until a deal completes, refunds, or is resolved
@@ -14,13 +16,15 @@ contract Escrow is ReentrancyGuard {
     /// Completed→ buyer received the item; funds released to seller (terminal)
     /// Disputed → one party raised a dispute; awaits arbiter (only from Shipped)
     /// Refunded → funds returned to buyer (terminal)
+    /// Resolved → arbiter split the funds between both parties (terminal)
     enum State {
         Created,
         Funded,
         Shipped,
         Completed,
         Disputed,
-        Refunded
+        Refunded,
+        Resolved
     }
 
     /// @notice All data describing one escrow deal.
@@ -29,8 +33,10 @@ contract Escrow is ReentrancyGuard {
         address seller;       // who ships and receives the funds
         uint256 amount;       // value locked, in wei
         State state;          // current position in the state machine
-        uint256 shipDeadline; // by when the seller must ship (set on funding)
+        uint256 shipDeadline; // by when the seller must ship (set when the seller joins)
         uint256 confirmDeadline; // by when the buyer must confirm (set on shipping)
+        address inviteSigner; // key from the invite link; only its holder can join
+        bytes32 termsHash;    // keccak256 of the off-chain description, 0 if none
     }
 
     /// @notice The dispute resolver. Set once at deployment, cannot move funds
@@ -49,7 +55,7 @@ contract Escrow is ReentrancyGuard {
     ///         escrow finalizes; drained to zero by withdraw().
     mapping(address => uint256) public pendingWithdrawals;
 
-    /// @notice Window the seller has to ship after the buyer funds the escrow.
+    /// @notice Window the seller has to ship after joining the escrow.
     uint256 public constant SHIP_TIMEOUT = 7 days;
 
     /// @notice Window the buyer has to confirm receipt after the seller ships.
@@ -59,7 +65,7 @@ contract Escrow is ReentrancyGuard {
     event EscrowCreated(uint256 indexed id, address indexed buyer, uint256 amount);
 
     /// @notice Emitted when a seller joins an escrow via the shared link.
-    event SellerJoined(uint256 indexed id, address indexed seller);
+    event SellerJoined(uint256 indexed id, address indexed seller, uint256 shipDeadline);
 
     /// @notice Emitted when the seller marks the item as shipped.
     event ItemShipped(uint256 indexed id, uint256 confirmDeadline);
@@ -73,6 +79,9 @@ contract Escrow is ReentrancyGuard {
     /// @notice Emitted when either party escalates a shipped deal to the arbiter.
     event DisputeRaised(uint256 indexed id, address indexed by);
 
+    /// @notice Emitted when the arbiter splits a disputed amount between the parties.
+    event DisputeSplit(uint256 indexed id, uint256 toSeller, uint256 toBuyer);
+
     /// @notice Emitted when an address withdraws its accumulated balance.
     event Withdrawn(address indexed who, uint256 amount);
 
@@ -85,10 +94,15 @@ contract Escrow is ReentrancyGuard {
     /// @notice Buyer creates an escrow and locks the funds in a single call.
     ///         The locked amount is whatever ETH is sent with the call.
     ///         The escrow starts directly in Funded; the seller joins later.
+    /// @param _inviteSigner address of a one-off key whose private half travels
+    ///        in the invite link; joinEscrow requires a signature from it
+    /// @param _termsHash keccak256 of the deal description kept off-chain,
+    ///        so nobody can change the terms later; 0 when there is none
     /// @return id the identifier of the new escrow (to share with the seller)
-    function createEscrow() external payable returns (uint256 id) {
+    function createEscrow(address _inviteSigner, bytes32 _termsHash) external payable returns (uint256 id) {
         require(msg.value > 0, "amount must be positive");
         require(msg.sender != arbiter, "arbiter cannot be a party");
+        require(_inviteSigner != address(0), "invite signer is zero address");
 
         id = nextId;
         transactions[id] = Transaction({
@@ -96,18 +110,29 @@ contract Escrow is ReentrancyGuard {
             seller: address(0),
             amount: msg.value,
             state: State.Funded,
-            shipDeadline: block.timestamp + SHIP_TIMEOUT,
-            confirmDeadline: 0
+            shipDeadline: 0,
+            confirmDeadline: 0,
+            inviteSigner: _inviteSigner,
+            termsHash: _termsHash
         });
         nextId++;
 
         emit EscrowCreated(id, msg.sender, msg.value);
     }
 
+    /// @notice What the invite key signs to let `_seller` join escrow `_id`.
+    ///         Binding the seller's address means a signature seen in a pending
+    ///         transaction is useless to anyone else.
+    function inviteDigest(uint256 _id, address _seller) public view returns (bytes32) {
+        return keccak256(abi.encode(address(this), block.chainid, _id, _seller));
+    }
+
     /// @notice Seller joins a funded escrow via the shared link, becoming the
-    ///         counterparty. The first valid caller takes the seller slot.
+    ///         counterparty. Only the holder of the invite key can sign for it,
+    ///         and the ship deadline starts now.
     /// @param _id the escrow to join
-    function joinEscrow(uint256 _id) external {
+    /// @param _invite EIP-191 signature of inviteDigest(_id, msg.sender) by the invite key
+    function joinEscrow(uint256 _id, bytes calldata _invite) external {
         require(_id < nextId, "escrow does not exist");
 
         Transaction storage t = transactions[_id];
@@ -115,10 +140,13 @@ contract Escrow is ReentrancyGuard {
         require(t.seller == address(0), "seller already joined");
         require(msg.sender != t.buyer, "buyer cannot be seller");
         require(msg.sender != arbiter, "arbiter cannot be a party");
+        bytes32 digest = MessageHashUtils.toEthSignedMessageHash(inviteDigest(_id, msg.sender));
+        require(ECDSA.recover(digest, _invite) == t.inviteSigner, "invalid invite");
 
         t.seller = msg.sender;
+        t.shipDeadline = block.timestamp + SHIP_TIMEOUT;
 
-        emit SellerJoined(_id, msg.sender);
+        emit SellerJoined(_id, msg.sender, t.shipDeadline);
     }
 
     /// @notice Buyer cancels and reclaims the funds while no seller has joined,
@@ -147,6 +175,7 @@ contract Escrow is ReentrancyGuard {
         Transaction storage t = transactions[_id];
         require(msg.sender == t.seller, "only seller can ship");
         require(t.state == State.Funded, "escrow not in Funded state");
+        require(block.timestamp < t.shipDeadline, "ship deadline passed");
 
         t.state = State.Shipped;
         t.confirmDeadline = block.timestamp + CONFIRM_TIMEOUT;
@@ -180,6 +209,7 @@ contract Escrow is ReentrancyGuard {
         Transaction storage t = transactions[_id];
         require(msg.sender == t.buyer, "only buyer can claim refund");
         require(t.state == State.Funded, "escrow not in Funded state");
+        require(t.seller != address(0), "no seller joined");
         require(block.timestamp >= t.shipDeadline, "ship deadline not reached");
 
         t.state = State.Refunded;
@@ -251,6 +281,28 @@ contract Escrow is ReentrancyGuard {
         pendingWithdrawals[t.buyer] += t.amount;
 
         emit EscrowRefunded(_id);
+    }
+
+    /// @notice Arbiter splits a disputed amount, e.g. a partial refund for a
+    ///         damaged item. Moves Disputed -> Resolved and credits both parties.
+    ///         A full payout to one side goes through resolveForSeller/ForBuyer.
+    /// @param _id the disputed escrow
+    /// @param _toSeller the part of the amount credited to the seller; the
+    ///        rest goes back to the buyer
+    function resolveSplit(uint256 _id, uint256 _toSeller) external {
+        require(_id < nextId, "escrow does not exist");
+
+        Transaction storage t = transactions[_id];
+        require(msg.sender == arbiter, "only arbiter can resolve");
+        require(t.state == State.Disputed, "escrow not disputed");
+        require(_toSeller > 0 && _toSeller < t.amount, "split must be partial");
+
+        uint256 toBuyer = t.amount - _toSeller;
+        t.state = State.Resolved;
+        pendingWithdrawals[t.seller] += _toSeller;
+        pendingWithdrawals[t.buyer] += toBuyer;
+
+        emit DisputeSplit(_id, _toSeller, toBuyer);
     }
 
     /// @notice Withdraw the caller's entire accumulated balance.

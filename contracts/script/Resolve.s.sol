@@ -5,7 +5,8 @@ import {Script, console} from "forge-std/Script.sol";
 import {Escrow} from "../src/Escrow.sol";
 
 /// Arbiter's tool: settles a disputed escrow.
-/// ESCROW_CONTRACT, ESCROW_ID, and RULING ("seller" or "buyer") come from env;
+/// ESCROW_CONTRACT, ESCROW_ID, and RULING ("seller", "buyer" or "split" with
+/// TO_SELLER_WEI) come from env;
 /// the arbiter's key is passed to forge (e.g. --account), never read here.
 /// The contract itself rejects anyone but the arbiter and any non-disputed escrow.
 contract Resolve is Script {
@@ -19,8 +20,10 @@ contract Resolve is Script {
             escrow.resolveForSeller(id);
         } else if (ruling == keccak256("buyer")) {
             escrow.resolveForBuyer(id);
+        } else if (ruling == keccak256("split")) {
+            escrow.resolveSplit(id, vm.envUint("TO_SELLER_WEI"));
         } else {
-            revert("RULING must be seller or buyer");
+            revert("RULING must be seller, buyer or split");
         }
         vm.stopBroadcast();
 
