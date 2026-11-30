@@ -40,7 +40,8 @@ asks the node for the gas estimate, which matters on Sepolia:
 
 ```bash
 cast send <contract> "resolveForBuyer(uint256)" <id> --rpc-url <rpc> --account <arbiter>
-# or "resolveForSeller(uint256)" to pay the seller
+# or "resolveForSeller(uint256)" to pay the seller, or split the amount:
+cast send <contract> "resolveSplit(uint256,uint256)" <id> <wei to seller> --rpc-url <rpc> --account <arbiter>
 ```
 
 `contracts/script/Resolve.s.sol` does the same on a local Anvil chain. On
