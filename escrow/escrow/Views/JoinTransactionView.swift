@@ -2,17 +2,14 @@
 //  JoinTransactionView.swift
 //  escrow
 //
-//  What the seller sees after opening the buyer's shared link: the escrow
-//  invitation. Reached via an `escrow://join/<id>` deep link. Without `onJoin`
-//  it is the buyer's preview of the same screen, with a share button instead.
-//
 
 import SwiftUI
 
 struct JoinTransactionView: View {
     @EnvironmentObject private var vm: EscrowViewModel
     let escrow: Escrow
-    var onJoin: (() async -> Void)?
+    var onPay: (() async -> Void)?
+    @State private var confirmingPayment = false
 
     var body: some View {
         ScrollView {
@@ -23,13 +20,13 @@ struct JoinTransactionView: View {
                 if let terms = escrow.description {
                     termsSection(terms)
                 }
-                if onJoin != nil {
+                if onPay != nil {
                     Label(networkFeeNote, systemImage: "fuelpump")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
-                Text("Escrow #\(escrow.id) · created by \(escrow.buyer.shortAddress)")
+                Text("Offer #\(escrow.id) · created by \(escrow.seller.shortAddress)")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -39,11 +36,11 @@ struct JoinTransactionView: View {
         .background(Color.appBackground)
         .safeAreaInset(edge: .bottom) {
             Group {
-                if let onJoin {
+                if onPay != nil {
                     Button {
-                        Task { await onJoin() }
+                        confirmingPayment = true
                     } label: {
-                        buttonLabel(vm.isSending ? "Joining…" : "Join transaction")
+                        buttonLabel(vm.isSending ? "Paying…" : "Pay & lock funds")
                     }
                     .disabled(vm.isSending)
                 } else {
@@ -60,6 +57,20 @@ struct JoinTransactionView: View {
             .padding(.horizontal, 24)
             .padding(.bottom, 8)
         }
+        .sheet(isPresented: $confirmingPayment) {
+            ConfirmSheet(
+                icon: "lock.fill",
+                title: "Pay \(ethText(escrow.amountWei)) ETH?",
+                message: "The funds are locked in the contract, not sent to the seller, until you confirm receipt.",
+                confirmTitle: "Pay & lock funds",
+                sendsTransaction: true,
+                onConfirm: {
+                    confirmingPayment = false
+                    Task { await onPay?() }
+                },
+                onCancel: { confirmingPayment = false }
+            )
+        }
     }
 
     private func buttonLabel(_ title: String) -> some View {
@@ -72,17 +83,17 @@ struct JoinTransactionView: View {
 
     private var invitationHeader: some View {
         VStack(spacing: 14) {
-            Text("ESCROW INVITATION")
+            Text("ESCROW OFFER")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Color.brandTeal)
 
-            AddressAvatar(address: escrow.buyer, size: 72)
+            AddressAvatar(address: escrow.seller, size: 72)
 
             VStack(spacing: 4) {
-                Text(escrow.buyer.shortAddress)
+                Text(escrow.seller.shortAddress)
                     .font(.title2.weight(.bold))
                     .foregroundStyle(.white)
-                Text("invites you to a secure transaction")
+                Text("offers you a secure purchase")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -91,7 +102,7 @@ struct JoinTransactionView: View {
 
     private var amountCard: some View {
         VStack(spacing: 6) {
-            Text("TRANSACTION AMOUNT")
+            Text("PRICE")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Text("\(ethText(escrow.amountWei)) ETH")
@@ -109,7 +120,7 @@ struct JoinTransactionView: View {
 
     private func termsSection(_ terms: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("TRANSACTION TERMS")
+            Text("ITEM & TERMS")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Text(terms)
@@ -133,7 +144,7 @@ struct JoinTransactionView: View {
                     .font(.headline)
                     .foregroundStyle(Color.brandTeal)
             }
-            Text("The funds are already locked in a smart contract. Once the buyer confirms receipt they are released to you, ready to claim in your wallet.")
+            Text("Your payment is locked in a smart contract, not sent to the seller. It is released only when you confirm receipt. If the seller doesn't ship within 7 days, you can take it back.")
                 .font(.subheadline)
                 .foregroundStyle(.white)
         }
@@ -152,8 +163,8 @@ struct JoinTransactionView: View {
 
 #Preview {
     JoinTransactionView(escrow: Escrow(
-        id: 7, buyer: "0x7F3a5b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e9E2b", seller: nil,
-        amountWei: "820000000000000000", state: .funded, shipDeadline: nil, confirmDeadline: nil
+        id: 7, buyer: nil, seller: "0x7F3a5b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e9E2b",
+        amountWei: "820000000000000000", state: .created, shipDeadline: nil, confirmDeadline: nil
     ))
     .environmentObject(EscrowViewModel())
     .preferredColorScheme(.dark)

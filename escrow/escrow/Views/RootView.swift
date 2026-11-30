@@ -2,15 +2,9 @@
 //  RootView.swift
 //  escrow
 //
-//  Top-level view. Observes `WalletViewModel` and renders the right screen for
-//  the current state (restore splash -> lock -> home, or onboarding). It holds
-//  only navigation (`path`); all state and logic live in the view-model.
-//
 
 import SwiftUI
 
-/// Destinations reachable during onboarding. The recovery-phrase route carries
-/// its mnemonic so the destination is built purely from the route value.
 enum OnboardingRoute: Hashable {
     case recoveryPhrase(Mnemonic)
     case importWallet
@@ -40,8 +34,7 @@ struct RootView: View {
                     })
                 }
                 .environmentObject(escrowVM)
-                // On the stack, not on Home: pushing Detail would cancel a
-                // Home-level task and stop the polling.
+                // Here, not on Home: pushing Detail would cancel Home's polling task.
                 .task { await escrowVM.keepRefreshing() }
             } else {
                 onboarding
@@ -55,7 +48,6 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await vm.renewSessionIfExpired() } }
         }
-        // Shared by sign-up and by renewing an expired session from Home.
         .sheet(isPresented: signingPresented) {
             if let message = vm.pendingSIWEMessage {
                 SigningSheet(
@@ -65,7 +57,6 @@ struct RootView: View {
                 )
             }
         }
-        // A link opened before sign-in or unlock waits in `invite` until Home shows it.
         .onOpenURL { url in Task { await escrowVM.open(url) } }
         .alert("Something went wrong", isPresented: errorBinding) {
             Button("OK", role: .cancel) {}

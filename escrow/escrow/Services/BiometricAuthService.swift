@@ -2,10 +2,6 @@
 //  BiometricAuthService.swift
 //  escrow
 //
-//  Unlocks the wallet with Face ID / Touch ID, falling back to the device
-//  passcode. Used to gate a restored session on app launch so a stored wallet
-//  isn't accessible to whoever just picks up the phone.
-//
 
 import Foundation
 import LocalAuthentication

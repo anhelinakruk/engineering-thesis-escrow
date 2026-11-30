@@ -2,16 +2,11 @@
 //  WelcomeView.swift
 //  escrow
 //
-//  First-run onboarding screen: branding plus the two ways in —
-//  create a fresh wallet or import an existing one.
-//
 
 import SwiftUI
 
 struct WelcomeView: View {
-    /// Called when the user chooses to create a brand-new wallet.
     var onCreate: () -> Void = {}
-    /// Called when the user already has a wallet to import.
     var onImport: () -> Void = {}
 
     var body: some View {
@@ -72,7 +67,6 @@ struct WelcomeView: View {
     }
 }
 
-/// Shared look for full-width pill buttons on this screen.
 private extension Text {
     func primaryActionLabel() -> some View {
         self
@@ -84,9 +78,7 @@ private extension Text {
 }
 
 extension Color {
-    /// Brand accent — the teal used for the logo tile and primary button.
     static let brandTeal = Color(red: 0.30, green: 0.70, blue: 0.63)
-    /// Near-black app background.
     static let appBackground = Color(red: 0.05, green: 0.05, blue: 0.06)
 }
 

@@ -2,13 +2,9 @@
 //  WalletViewModel.swift
 //  escrow
 //
-//  MVVM view-model for onboarding, SIWE sign-in, session restore and the lock
-//  screen. The views observe its @Published state and call its methods; all the
-//  work happens here or in the injected services (which stay swappable behind
-//  their protocols).
-//
 
 import Foundation
+import LocalAuthentication
 import Combine
 
 @MainActor
@@ -53,8 +49,10 @@ final class WalletViewModel: ObservableObject {
             if try await biometrics.authenticate(reason: "Unlock your wallet") {
                 isUnlocked = true
             }
+        // cancelled: stay on the lock screen
+        } catch let error as LAError where [.userCancel, .appCancel, .systemCancel].contains(error.code) {
         } catch {
-            // TODO
+            errorMessage = error.localizedDescription
         }
     }
 
@@ -101,10 +99,6 @@ final class WalletViewModel: ObservableObject {
         hasWallet = true
     }
 
-    /// The backend's JWT lasts 7 days, and the backend can also forget a
-    /// session (e.g. a reset database); either way escrow descriptions stop
-    /// loading. Ask for a fresh SIWE signature (the same sheet as at sign-up)
-    /// rather than failing quietly. The user still decides whether to sign.
     func renewSessionIfExpired() async {
         guard hasWallet, isUnlocked, pendingSIWEMessage == nil,
               let token = keychain.read(WalletKeychainKeys.token)

@@ -2,9 +2,6 @@
 //  SendView.swift
 //  escrow
 //
-//  Sheet from the wallet home for a plain ETH transfer out of the wallet.
-//  Same look as New transaction: amount card on top, then the recipient.
-//
 
 import SwiftUI
 
@@ -137,12 +134,11 @@ struct SendView: View {
                 in: RoundedRectangle(cornerRadius: 14, style: .continuous)
             )
 
-            // The field scrolls, so show the whole address once more to check.
-            // One line, shrunk to fit: wrapping would let iOS hyphenate it.
             if !recipient.isEmpty {
                 Text(recipient.trimmingCharacters(in: .whitespacesAndNewlines))
                     .font(.footnote.monospaced())
                     .foregroundStyle(.secondary)
+                    // one line, so iOS does not hyphenate the address
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .padding(.horizontal, 4)

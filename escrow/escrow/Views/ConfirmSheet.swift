@@ -2,10 +2,6 @@
 //  ConfirmSheet.swift
 //  escrow
 //
-//  On-brand confirmation before an action that can't be undone (an escrow
-//  action, a transfer, logging out). Replaces the system confirmationDialog,
-//  which on iOS 26 is a small popover that undersells what is at stake.
-//
 
 import SwiftUI
 
@@ -15,12 +11,10 @@ struct ConfirmSheet: View {
     let message: String
     let confirmTitle: String
     var isDestructive = false
-    /// Actions that send a transaction state the fee up front (NFR11).
     var sendsTransaction = false
     let onConfirm: () -> Void
     let onCancel: () -> Void
 
-    /// Measured content height; the sheet is exactly as tall as what it shows.
     @State private var height: CGFloat = 420
 
     private var tint: Color {

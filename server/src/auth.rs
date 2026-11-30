@@ -97,8 +97,15 @@ pub struct Claims {
     pub sub: String,
 }
 
-fn get_jwt_secret() -> String {
-    std::env::var("JWT_SECRET").unwrap_or_else(|_| "dev-secret-key".to_string())
+pub fn jwt_secret() -> anyhow::Result<String> {
+    secret_from(std::env::var("JWT_SECRET").ok())
+}
+
+fn secret_from(value: Option<String>) -> anyhow::Result<String> {
+    match value {
+        Some(secret) if !secret.trim().is_empty() => Ok(secret),
+        _ => Err(anyhow::anyhow!("JWT_SECRET is not set")),
+    }
 }
 
 pub fn generate_jwt(user_id: String) -> Result<String, AppError> {
@@ -107,7 +114,7 @@ pub fn generate_jwt(user_id: String) -> Result<String, AppError> {
         .unwrap()
         .timestamp() as usize;
     let claims = Claims { exp, sub: user_id };
-    let secret = get_jwt_secret();
+    let secret = jwt_secret()?;
     let token = encode(
         &Header::default(),
         &claims,
@@ -117,7 +124,7 @@ pub fn generate_jwt(user_id: String) -> Result<String, AppError> {
 }
 
 pub fn verify_jwt(token: String) -> Result<Claims, AppError> {
-    let secret = get_jwt_secret();
+    let secret = jwt_secret()?;
     let token_data = decode::<Claims>(
         &token,
         &DecodingKey::from_secret(secret.as_ref()),
@@ -174,8 +181,7 @@ pub async fn verify_and_login(
         return Err(anyhow::anyhow!("Signature verification failed").into());
     }
 
-    // Consumed only after the signature checks out, so a forged request
-    // can't burn the nonce of someone mid-login.
+    // Nonce is consumed only after the signature is verified.
     state
         .take_nonce(&nonce)
         .await?
@@ -202,8 +208,6 @@ pub async fn verify_and_login(
     Ok((headers, Json(AuthResponse { access_token: token, user_id })))
 }
 
-/// `GET /api/auth/me` — whose session this is. 401 when the token is invalid
-/// or its user no longer exists, so the app knows to ask for a new signature.
 pub async fn me(claims: Claims, State(state): State<AppState>) -> Response {
     match state.get_user_address(&claims.sub).await {
         Ok(Some(address)) => Json(serde_json::json!({ "address": address })).into_response(),
@@ -227,5 +231,17 @@ fn extract_nonce(message: &str) -> Option<String> {
         Some(nonce.to_string())
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jwt_secret_is_required() {
+        assert!(secret_from(None).is_err());
+        assert!(secret_from(Some("  ".to_string())).is_err());
+        assert_eq!(secret_from(Some("s3cret".to_string())).unwrap(), "s3cret");
     }
 }

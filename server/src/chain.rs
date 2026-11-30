@@ -19,13 +19,9 @@ sol! {
     }
 }
 
-/// What the server needs from an escrow on-chain.
 pub struct OnChainEscrow {
-    /// Zero when the escrow doesn't exist.
     pub buyer: Address,
-    /// Zero until a seller joins.
     pub seller: Address,
-    /// keccak256 of the description the buyer committed to; zero if none.
     pub terms_hash: B256,
 }
 

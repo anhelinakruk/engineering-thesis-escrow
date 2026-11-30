@@ -2,11 +2,6 @@
 //  SigningSheet.swift
 //  escrow
 //
-//  Explicit consent step for Sign-In with Ethereum. Shows the exact message the
-//  wallet is about to sign before any signing happens. Signing proves the user
-//  controls the address; it never moves funds and costs no gas. The actual
-//  sign + verify is delegated to the caller via `onSign`.
-//
 
 import SwiftUI
 
@@ -97,7 +92,6 @@ struct SigningSheet: View {
             Text("MESSAGE")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            // Line by line so the address line can stay unbroken (see ReceiveView).
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(message.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
                     let isAddress = line.hasPrefix("0x")

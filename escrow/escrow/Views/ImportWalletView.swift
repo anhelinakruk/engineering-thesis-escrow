@@ -2,17 +2,11 @@
 //  ImportWalletView.swift
 //  escrow
 //
-//  Onboarding path for "I already have a wallet": paste or type the 12-word
-//  recovery phrase to restore the wallet. On import the flow continues to the
-//  SIWE sign-in, same as creating a new wallet.
-//
 
 import SwiftUI
 import UIKit
 
 struct ImportWalletView: View {
-    /// Restores the wallet from the entered phrase. Async so the view can show a
-    /// spinner while the Rust layer derives the key and the SIWE message loads.
     var onImport: (String) async -> Void = { _ in }
 
     @Environment(\.dismiss) private var dismiss
@@ -20,12 +14,10 @@ struct ImportWalletView: View {
     @State private var isImporting = false
     @FocusState private var editorFocused: Bool
 
-    /// Number of whitespace-separated words currently entered.
     private var wordCount: Int {
         phrase.split(whereSeparator: \.isWhitespace).count
     }
 
-    /// BIP-39 phrases are 12 or 24 words.
     private var isValidCount: Bool {
         wordCount == 12 || wordCount == 24
     }

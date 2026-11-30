@@ -4,11 +4,7 @@ pragma solidity ^0.8.20;
 import {Script, console} from "forge-std/Script.sol";
 import {Escrow} from "../src/Escrow.sol";
 
-/// Arbiter's tool: settles a disputed escrow.
-/// ESCROW_CONTRACT, ESCROW_ID, and RULING ("seller", "buyer" or "split" with
-/// TO_SELLER_WEI) come from env;
-/// the arbiter's key is passed to forge (e.g. --account), never read here.
-/// The contract itself rejects anyone but the arbiter and any non-disputed escrow.
+// env: ESCROW_CONTRACT, ESCROW_ID, RULING (seller | buyer | split + TO_SELLER_WEI).
 contract Resolve is Script {
     function run() external {
         Escrow escrow = Escrow(vm.envAddress("ESCROW_CONTRACT"));

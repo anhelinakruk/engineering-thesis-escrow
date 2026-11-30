@@ -2,11 +2,6 @@
 //  EscrowService.swift
 //  escrow
 //
-//  The boundary between the SwiftUI layer and the escrows. On-chain work
-//  (ABI encoding, signing, RPC) happens in Rust via AlloySwift; the deal
-//  descriptions come from the backend. This file passes the Keychain-held
-//  mnemonic / JWT down and maps the results to app models.
-//
 
 import Foundation
 import AlloySwift
@@ -15,7 +10,6 @@ enum EscrowError: Error, LocalizedError {
     case noWallet
     case invalidAmount
     case invalidAddress
-    /// The chain or the contract said no; carries its reason when there is one.
     case chain(String)
 
     var errorDescription: String? {
@@ -37,26 +31,18 @@ protocol EscrowService {
 
     // MARK: Reads
     func listEscrows() async throws -> [Escrow]
-    /// `inviteKey` comes from an invite link and unlocks the description for
-    /// someone who isn't a party yet.
     func escrow(id: UInt64, inviteKey: String?) async throws -> Escrow
     func balanceWei() async throws -> String
     func pendingWithdrawalWei() async throws -> String
 
-    /// True when `joinKey` (from a link) is the escrow's invite key.
     func isInviteKey(_ joinKey: String, for escrow: Escrow) -> Bool
 
     // MARK: Writes
-    /// Creates and funds a new escrow committed to `terms` (trimmed, may be
-    /// empty); returns the id to share with the seller.
-    func createEscrow(amountWei: String, terms: String) async throws -> UInt64
-    /// Seller joins with the invite key from the link.
-    func join(id: UInt64, joinKey: String) async throws
-    /// Write-once deal terms; only the escrow's buyer may set them.
+    func createOffer(priceWei: String, terms: String) async throws -> UInt64
+    func fund(id: UInt64, joinKey: String) async throws
     func saveDescription(_ description: String, escrowId: UInt64) async throws
     func perform(_ action: EscrowAction, id: UInt64) async throws
     func withdraw() async throws
-    /// Plain ETH transfer from the wallet to any address.
     func transfer(to: EthAddress, amountWei: String) async throws
 }
 
@@ -101,7 +87,6 @@ struct AlloyEscrowService: EscrowService {
         (try? inviteKeyAddress(privateKey: joinKey)).map { sameAddress($0, escrow.inviteSigner) } ?? false
     }
 
-    /// Keychain entry for the invite key of one of my escrows on this contract.
     private func joinKeyName(_ id: UInt64) -> String {
         "invite_key_\(contract.lowercased())_\(id)"
     }
@@ -113,14 +98,11 @@ struct AlloyEscrowService: EscrowService {
         try await backend.saveDescription(escrowId: escrowId, description: description, token: token)
     }
 
-    /// Descriptions are a nice-to-have: if the backend is unreachable the
-    /// escrows still show, just without their terms. A description that
-    /// doesn't hash to what the buyer committed to on-chain is dropped, so a
-    /// tampered backend can't show different terms.
     private func withDescriptions(_ escrows: [Escrow], committedTo infos: [EscrowInfo]) async -> [Escrow] {
         guard let token = keychain.read(WalletKeychainKeys.token),
               let descriptions = try? await backend.descriptions(escrowIds: escrows.map(\.id), token: token)
         else { return escrows }
+        // Descriptions that don't match the on-chain terms hash are dropped.
         let committed = Dictionary(uniqueKeysWithValues: infos.map { ($0.id, $0.termsHash) })
         return escrows.map { escrow in
             var escrow = escrow
@@ -143,12 +125,12 @@ struct AlloyEscrowService: EscrowService {
         }
     }
 
-    func createEscrow(amountWei: String, terms: String) async throws -> UInt64 {
+    func createOffer(priceWei: String, terms: String) async throws -> UInt64 {
         let mnemonic = try mnemonic()
         let invite = generateInviteKey()
         let id = try await mapErrors {
-            try await AlloySwift.createEscrow(
-                mnemonic: mnemonic, rpcUrl: rpcURL, contract: contract, amountWei: amountWei,
+            try await AlloySwift.createOffer(
+                mnemonic: mnemonic, rpcUrl: rpcURL, contract: contract, priceWei: priceWei,
                 inviteSigner: invite.address, termsHash: termsHash(description: terms)
             )
         }
@@ -156,10 +138,10 @@ struct AlloyEscrowService: EscrowService {
         return id
     }
 
-    func join(id: UInt64, joinKey: String) async throws {
+    func fund(id: UInt64, joinKey: String) async throws {
         let mnemonic = try mnemonic()
         _ = try await mapErrors {
-            try await joinEscrow(mnemonic: mnemonic, rpcUrl: rpcURL, contract: contract, id: id, inviteKey: joinKey)
+            try await fundEscrow(mnemonic: mnemonic, rpcUrl: rpcURL, contract: contract, id: id, inviteKey: joinKey)
         }
     }
 
@@ -195,9 +177,6 @@ struct AlloyEscrowService: EscrowService {
         return mnemonic
     }
 
-    /// Rust errors arrive as one long provider string; keep only the
-    /// contract's revert reason (e.g. "only buyer can confirm") when present,
-    /// and turn an unreachable node into something a user can act on (NFR7).
     private func mapErrors<T>(_ work: () async throws -> T) async throws -> T {
         do {
             return try await work()
@@ -206,6 +185,7 @@ struct AlloyEscrowService: EscrowService {
         }
     }
 
+    // Keeps only the contract's revert reason from the provider error.
     static func reason(_ error: AlloyError) -> String {
         let message: String
         switch error {
@@ -251,6 +231,7 @@ private extension EscrowState {
         case .disputed: self = .disputed
         case .refunded: self = .refunded
         case .resolved: self = .resolved
+        case .cancelled: self = .cancelled
         }
     }
 }

@@ -16,7 +16,6 @@ contract EscrowTest is Test {
     uint256 constant AMOUNT = 1 ether;
     bytes32 constant TERMS = keccak256("MacBook Pro 14, used");
 
-    // The one-off invite key the buyer's app generates; its private half is in the link.
     uint256 constant INVITE_PK = 0xA11CE;
     address inviteSigner = vm.addr(INVITE_PK);
 
@@ -35,9 +34,7 @@ contract EscrowTest is Test {
             escrow.transactions(id);
     }
 
-    /// Signature the invite key gives `who` to join escrow `id`, as the seller's app makes it.
-    /// The digest is built here rather than read from the contract: an external call would
-    /// consume the vm.prank / vm.expectRevert meant for joinEscrow.
+    // Digest built locally: calling inviteDigest() would use up vm.prank / vm.expectRevert.
     function _invite(uint256 id, address who, uint256 pk) internal view returns (bytes memory) {
         bytes32 digest =
             MessageHashUtils.toEthSignedMessageHash(keccak256(abi.encode(address(escrow), block.chainid, id, who)));
@@ -49,19 +46,20 @@ contract EscrowTest is Test {
         return _invite(id, who, INVITE_PK);
     }
 
-    function _created() internal returns (uint256 id) {
-        vm.prank(buyer);
-        id = escrow.createEscrow{value: AMOUNT}(inviteSigner, TERMS);
+    function _offered() internal returns (uint256 id) {
+        vm.prank(seller);
+        id = escrow.createOffer(AMOUNT, inviteSigner, TERMS);
     }
 
-    function _joined() internal returns (uint256 id) {
-        id = _created();
-        vm.prank(seller);
-        escrow.joinEscrow(id, _invite(id, seller));
+    function _funded() internal returns (uint256 id) {
+        id = _offered();
+        bytes memory invite = _invite(id, buyer);
+        vm.prank(buyer);
+        escrow.fundEscrow{value: AMOUNT}(id, invite);
     }
 
     function _shipped() internal returns (uint256 id) {
-        id = _joined();
+        id = _funded();
         vm.prank(seller);
         escrow.markShipped(id);
     }
@@ -83,143 +81,176 @@ contract EscrowTest is Test {
         new Escrow(address(0));
     }
 
-    // ----------------------------------------------------------- createEscrow
+    // ------------------------------------------------------------ createOffer
 
-    function test_createEscrow_fundsAndStoresDeal() public {
+    function test_createOffer_storesOfferWithoutFunds() public {
         vm.expectEmit(true, true, false, true);
-        emit Escrow.EscrowCreated(0, buyer, AMOUNT);
+        emit Escrow.OfferCreated(0, seller, AMOUNT);
 
-        uint256 id = _created();
+        uint256 id = _offered();
 
         Escrow.Transaction memory t = _tx(id);
         assertEq(id, 0);
         assertEq(escrow.nextId(), 1);
-        assertEq(t.buyer, buyer);
-        assertEq(t.seller, address(0));
+        assertEq(t.buyer, address(0));
+        assertEq(t.seller, seller);
         assertEq(t.amount, AMOUNT);
-        assertEq(uint8(t.state), uint8(Escrow.State.Funded));
+        assertEq(uint8(t.state), uint8(Escrow.State.Created));
         assertEq(t.shipDeadline, 0);
         assertEq(t.confirmDeadline, 0);
         assertEq(t.inviteSigner, inviteSigner);
         assertEq(t.termsHash, TERMS);
-        assertEq(address(escrow).balance, AMOUNT);
+        assertEq(address(escrow).balance, 0);
     }
 
-    function test_createEscrow_incrementsIds() public {
-        assertEq(_created(), 0);
-        assertEq(_created(), 1);
+    function test_createOffer_incrementsIds() public {
+        assertEq(_offered(), 0);
+        assertEq(_offered(), 1);
         assertEq(escrow.nextId(), 2);
     }
 
-    function test_createEscrow_revertsOnZeroValue() public {
-        vm.prank(buyer);
-        vm.expectRevert("amount must be positive");
-        escrow.createEscrow{value: 0}(inviteSigner, TERMS);
+    function test_createOffer_revertsOnZeroPrice() public {
+        vm.prank(seller);
+        vm.expectRevert("price must be positive");
+        escrow.createOffer(0, inviteSigner, TERMS);
     }
 
-    function test_createEscrow_revertsForArbiter() public {
+    function test_createOffer_revertsForArbiter() public {
         vm.prank(arbiter);
         vm.expectRevert("arbiter cannot be a party");
-        escrow.createEscrow{value: AMOUNT}(inviteSigner, TERMS);
+        escrow.createOffer(AMOUNT, inviteSigner, TERMS);
     }
 
-    function test_createEscrow_revertsOnZeroInviteSigner() public {
-        vm.prank(buyer);
-        vm.expectRevert("invite signer is zero address");
-        escrow.createEscrow{value: AMOUNT}(address(0), TERMS);
-    }
-
-    // ------------------------------------------------------------- joinEscrow
-
-    function test_joinEscrow_setsSeller() public {
-        uint256 id = _created();
-
-        uint256 deadline = block.timestamp + escrow.SHIP_TIMEOUT();
-        vm.expectEmit(true, true, false, true);
-        emit Escrow.SellerJoined(id, seller, deadline);
+    function test_createOffer_revertsOnZeroInviteSigner() public {
         vm.prank(seller);
-        escrow.joinEscrow(id, _invite(id, seller));
+        vm.expectRevert("invite signer is zero address");
+        escrow.createOffer(AMOUNT, address(0), TERMS);
+    }
+
+    // ------------------------------------------------------------- fundEscrow
+
+    function test_inviteDigest_bindsContractChainIdAndBuyer() public view {
+        assertEq(escrow.inviteDigest(7, buyer), keccak256(abi.encode(address(escrow), block.chainid, 7, buyer)));
+        assertTrue(escrow.inviteDigest(7, buyer) != escrow.inviteDigest(7, stranger));
+    }
+
+    function test_fundEscrow_locksPriceAndStartsShipDeadline() public {
+        uint256 id = _offered();
+        bytes memory invite = _invite(id, buyer);
+        uint256 deadline = block.timestamp + escrow.SHIP_TIMEOUT();
+
+        vm.expectEmit(true, true, false, true);
+        emit Escrow.EscrowFunded(id, buyer, deadline);
+        vm.prank(buyer);
+        escrow.fundEscrow{value: AMOUNT}(id, invite);
 
         Escrow.Transaction memory t = _tx(id);
-        assertEq(t.seller, seller);
+        assertEq(t.buyer, buyer);
         assertEq(uint8(t.state), uint8(Escrow.State.Funded));
         assertEq(t.shipDeadline, deadline);
+        assertEq(address(escrow).balance, AMOUNT);
     }
 
-    function test_inviteDigest_bindsContractChainIdAndSeller() public view {
-        assertEq(escrow.inviteDigest(7, seller), keccak256(abi.encode(address(escrow), block.chainid, 7, seller)));
-        assertTrue(escrow.inviteDigest(7, seller) != escrow.inviteDigest(7, stranger));
-    }
-
-    function test_joinEscrow_shipDeadlineStartsOnJoin() public {
-        uint256 id = _created();
+    function test_fundEscrow_shipDeadlineStartsOnPayment() public {
+        uint256 id = _offered();
         vm.warp(block.timestamp + 6 days);
-        vm.prank(seller);
-        escrow.joinEscrow(id, _invite(id, seller));
+        bytes memory invite = _invite(id, buyer);
+        vm.prank(buyer);
+        escrow.fundEscrow{value: AMOUNT}(id, invite);
         assertEq(_tx(id).shipDeadline, block.timestamp + escrow.SHIP_TIMEOUT());
     }
 
-    function test_joinEscrow_revertsWithInviteForAnotherAddress() public {
-        // Someone copies the seller's signature from a pending transaction.
-        uint256 id = _created();
-        bytes memory sellersInvite = _invite(id, seller);
-        vm.prank(stranger);
-        vm.expectRevert("invalid invite");
-        escrow.joinEscrow(id, sellersInvite);
-    }
-
-    function test_joinEscrow_revertsWithWrongInviteKey() public {
-        uint256 id = _created();
-        vm.prank(stranger);
-        vm.expectRevert("invalid invite");
-        escrow.joinEscrow(id, _invite(id, stranger, 0xBAD));
-    }
-
-    function test_joinEscrow_revertsWhenMissing() public {
-        vm.prank(seller);
+    function test_fundEscrow_revertsWhenMissing() public {
+        bytes memory invite = _invite(0, buyer);
+        vm.prank(buyer);
         vm.expectRevert("escrow does not exist");
-        escrow.joinEscrow(0, _invite(0, seller));
+        escrow.fundEscrow{value: AMOUNT}(0, invite);
     }
 
-    function test_joinEscrow_revertsWhenAlreadyJoined() public {
-        uint256 id = _joined();
+    function test_fundEscrow_revertsWhenAlreadyFunded() public {
+        uint256 id = _funded();
+        bytes memory invite = _invite(id, stranger);
         vm.prank(stranger);
-        vm.expectRevert("seller already joined");
-        escrow.joinEscrow(id, _invite(id, stranger));
+        vm.expectRevert("offer not open");
+        escrow.fundEscrow{value: AMOUNT}(id, invite);
     }
 
-    function test_joinEscrow_revertsForBuyer() public {
-        uint256 id = _created();
-        vm.prank(buyer);
-        vm.expectRevert("buyer cannot be seller");
-        escrow.joinEscrow(id, _invite(id, buyer));
-    }
-
-    function test_joinEscrow_revertsForArbiter() public {
-        uint256 id = _created();
-        vm.prank(arbiter);
-        vm.expectRevert("arbiter cannot be a party");
-        escrow.joinEscrow(id, _invite(id, arbiter));
-    }
-
-    function test_joinEscrow_revertsWhenNotFunded() public {
-        uint256 id = _created();
-        vm.prank(buyer);
+    function test_fundEscrow_revertsWhenCancelled() public {
+        uint256 id = _offered();
+        vm.prank(seller);
         escrow.cancelEscrow(id);
 
+        bytes memory invite = _invite(id, buyer);
+        vm.prank(buyer);
+        vm.expectRevert("offer not open");
+        escrow.fundEscrow{value: AMOUNT}(id, invite);
+    }
+
+    function test_fundEscrow_revertsOnWrongAmount() public {
+        uint256 id = _offered();
+        bytes memory invite = _invite(id, buyer);
+        vm.startPrank(buyer);
+        vm.expectRevert("wrong amount");
+        escrow.fundEscrow{value: AMOUNT - 1}(id, invite);
+        vm.expectRevert("wrong amount");
+        escrow.fundEscrow{value: AMOUNT + 1}(id, invite);
+        vm.stopPrank();
+    }
+
+    function test_fundEscrow_revertsForSeller() public {
+        uint256 id = _offered();
+        bytes memory invite = _invite(id, seller);
         vm.prank(seller);
-        vm.expectRevert("escrow not joinable");
-        escrow.joinEscrow(id, _invite(id, seller));
+        vm.expectRevert("seller cannot be buyer");
+        escrow.fundEscrow{value: AMOUNT}(id, invite);
+    }
+
+    function test_fundEscrow_revertsForArbiter() public {
+        uint256 id = _offered();
+        bytes memory invite = _invite(id, arbiter);
+        vm.prank(arbiter);
+        vm.expectRevert("arbiter cannot be a party");
+        escrow.fundEscrow{value: AMOUNT}(id, invite);
+    }
+
+    function test_fundEscrow_revertsWithInviteForAnotherAddress() public {
+        // Someone copies the buyer's signature from a pending transaction.
+        uint256 id = _offered();
+        bytes memory buyersInvite = _invite(id, buyer);
+        vm.prank(stranger);
+        vm.expectRevert("invalid invite");
+        escrow.fundEscrow{value: AMOUNT}(id, buyersInvite);
+    }
+
+    function test_fundEscrow_revertsWithWrongInviteKey() public {
+        uint256 id = _offered();
+        bytes memory invite = _invite(id, stranger, 0xBAD);
+        vm.prank(stranger);
+        vm.expectRevert("invalid invite");
+        escrow.fundEscrow{value: AMOUNT}(id, invite);
     }
 
     // ----------------------------------------------------------- cancelEscrow
 
-    function test_cancelEscrow_refundsBuyer() public {
-        uint256 id = _created();
+    function test_cancelEscrow_withdrawsUnpaidOffer() public {
+        uint256 id = _offered();
+
+        vm.expectEmit(true, false, false, false);
+        emit Escrow.OfferCancelled(id);
+        vm.prank(seller);
+        escrow.cancelEscrow(id);
+
+        assertEq(uint8(_tx(id).state), uint8(Escrow.State.Cancelled));
+        assertEq(escrow.pendingWithdrawals(seller), 0);
+        assertEq(escrow.pendingWithdrawals(buyer), 0);
+    }
+
+    function test_cancelEscrow_refundsPaidOrderInFull() public {
+        uint256 id = _funded();
 
         vm.expectEmit(true, false, false, false);
         emit Escrow.EscrowRefunded(id);
-        vm.prank(buyer);
+        vm.prank(seller);
         escrow.cancelEscrow(id);
 
         assertEq(uint8(_tx(id).state), uint8(Escrow.State.Refunded));
@@ -227,30 +258,30 @@ contract EscrowTest is Test {
     }
 
     function test_cancelEscrow_revertsWhenMissing() public {
-        vm.prank(buyer);
+        vm.prank(seller);
         vm.expectRevert("escrow does not exist");
         escrow.cancelEscrow(0);
     }
 
-    function test_cancelEscrow_revertsForNonBuyer() public {
-        uint256 id = _created();
-        vm.prank(stranger);
-        vm.expectRevert("only buyer can cancel");
-        escrow.cancelEscrow(id);
-    }
-
-    function test_cancelEscrow_revertsAfterSellerJoined() public {
-        uint256 id = _joined();
+    function test_cancelEscrow_revertsForNonSeller() public {
+        uint256 id = _funded();
         vm.prank(buyer);
-        vm.expectRevert("seller already joined");
+        vm.expectRevert("only seller can cancel");
         escrow.cancelEscrow(id);
     }
 
-    function test_cancelEscrow_revertsWhenNotFunded() public {
-        uint256 id = _created();
-        vm.startPrank(buyer);
+    function test_cancelEscrow_revertsAfterShipped() public {
+        uint256 id = _shipped();
+        vm.prank(seller);
+        vm.expectRevert("can only cancel before shipping");
         escrow.cancelEscrow(id);
-        vm.expectRevert("escrow not in Funded state");
+    }
+
+    function test_cancelEscrow_revertsWhenAlreadyCancelled() public {
+        uint256 id = _offered();
+        vm.startPrank(seller);
+        escrow.cancelEscrow(id);
+        vm.expectRevert("can only cancel before shipping");
         escrow.cancelEscrow(id);
         vm.stopPrank();
     }
@@ -258,7 +289,7 @@ contract EscrowTest is Test {
     // ------------------------------------------------------------ markShipped
 
     function test_markShipped_startsConfirmTimeout() public {
-        uint256 id = _joined();
+        uint256 id = _funded();
         uint256 expected = block.timestamp + escrow.CONFIRM_TIMEOUT();
 
         vm.expectEmit(true, false, false, true);
@@ -278,21 +309,21 @@ contract EscrowTest is Test {
     }
 
     function test_markShipped_revertsForNonSeller() public {
-        uint256 id = _joined();
+        uint256 id = _funded();
         vm.prank(buyer);
         vm.expectRevert("only seller can ship");
         escrow.markShipped(id);
     }
 
-    function test_markShipped_revertsBeforeSellerJoined() public {
-        uint256 id = _created();
+    function test_markShipped_revertsBeforePayment() public {
+        uint256 id = _offered();
         vm.prank(seller);
-        vm.expectRevert("only seller can ship");
+        vm.expectRevert("escrow not in Funded state");
         escrow.markShipped(id);
     }
 
     function test_markShipped_revertsAfterDeadline() public {
-        uint256 id = _joined();
+        uint256 id = _funded();
         vm.warp(_tx(id).shipDeadline);
         vm.prank(seller);
         vm.expectRevert("ship deadline passed");
@@ -335,7 +366,7 @@ contract EscrowTest is Test {
     }
 
     function test_confirmReceipt_revertsWhenNotShipped() public {
-        uint256 id = _joined();
+        uint256 id = _funded();
         vm.prank(buyer);
         vm.expectRevert("escrow not in Shipped state");
         escrow.confirmReceipt(id);
@@ -344,7 +375,7 @@ contract EscrowTest is Test {
     // ---------------------------------------------------------- refundExpired
 
     function test_refundExpired_refundsAtDeadline() public {
-        uint256 id = _joined();
+        uint256 id = _funded();
         vm.warp(_tx(id).shipDeadline);
 
         vm.expectEmit(true, false, false, false);
@@ -357,7 +388,7 @@ contract EscrowTest is Test {
     }
 
     function test_refundExpired_revertsBeforeDeadline() public {
-        uint256 id = _joined();
+        uint256 id = _funded();
         vm.warp(_tx(id).shipDeadline - 1);
         vm.prank(buyer);
         vm.expectRevert("ship deadline not reached");
@@ -371,18 +402,10 @@ contract EscrowTest is Test {
     }
 
     function test_refundExpired_revertsForNonBuyer() public {
-        uint256 id = _joined();
+        uint256 id = _funded();
         vm.warp(_tx(id).shipDeadline);
         vm.prank(seller);
         vm.expectRevert("only buyer can claim refund");
-        escrow.refundExpired(id);
-    }
-
-    function test_refundExpired_revertsBeforeSellerJoined() public {
-        uint256 id = _created();
-        vm.warp(block.timestamp + 30 days);
-        vm.prank(buyer);
-        vm.expectRevert("no seller joined");
         escrow.refundExpired(id);
     }
 
@@ -484,7 +507,7 @@ contract EscrowTest is Test {
     }
 
     function test_raiseDispute_revertsBeforeShipped() public {
-        uint256 id = _joined();
+        uint256 id = _funded();
         vm.prank(buyer);
         vm.expectRevert("dispute only from Shipped");
         escrow.raiseDispute(id);
@@ -625,9 +648,11 @@ contract EscrowTest is Test {
     }
 
     function test_withdraw_revertsOnSecondCall() public {
-        uint256 id = _created();
-        vm.startPrank(buyer);
+        uint256 id = _funded();
+        vm.prank(seller);
         escrow.cancelEscrow(id);
+
+        vm.startPrank(buyer);
         escrow.withdraw();
         vm.expectRevert("nothing to withdraw");
         escrow.withdraw();
@@ -637,7 +662,10 @@ contract EscrowTest is Test {
     function test_withdraw_revertsWhenRecipientRejectsEth() public {
         Rejecter rejecter = new Rejecter(escrow);
         vm.deal(address(rejecter), AMOUNT);
-        rejecter.createAndCancel(AMOUNT);
+        uint256 id = _offered();
+        rejecter.fund(id, AMOUNT, _invite(id, address(rejecter)));
+        vm.prank(seller);
+        escrow.cancelEscrow(id);
 
         vm.expectRevert("transfer failed");
         rejecter.withdraw();
@@ -648,11 +676,14 @@ contract EscrowTest is Test {
 
     function test_reentrancy_cannotDrainOtherDeals() public {
         // A victim deal that the attacker must not be able to touch.
-        _created();
+        _funded();
 
         Reentrant attacker = new Reentrant(escrow);
         vm.deal(address(attacker), AMOUNT);
-        attacker.createAndCancel(AMOUNT);
+        uint256 id = _offered();
+        attacker.fund(id, AMOUNT, _invite(id, address(attacker)));
+        vm.prank(seller);
+        escrow.cancelEscrow(id); // refund owed to the attacker
         attacker.attack();
 
         assertTrue(attacker.reentryBlocked());
@@ -681,11 +712,16 @@ contract EscrowTest is Test {
         vm.prank(buyer);
         escrow.confirmReceipt(completed);
 
-        uint256 refunded = _created();
-        vm.prank(buyer);
+        uint256 refunded = _funded();
+        vm.prank(seller);
         escrow.cancelEscrow(refunded);
 
-        _created(); // funded, no seller
+        uint256 withdrawn = _offered();
+        vm.prank(seller);
+        escrow.cancelEscrow(withdrawn);
+
+        _offered(); // open offer, no funds
+        _funded(); // paid, not shipped
         _shipped(); // shipped
         uint256 disputed = _disputed();
         uint256 resolved = _disputed();
@@ -723,12 +759,13 @@ contract EscrowTest is Test {
         vm.assume(amount > 0);
         vm.deal(buyer, amount);
 
+        vm.prank(seller);
+        uint256 id = escrow.createOffer(amount, inviteSigner, TERMS);
+        bytes memory invite = _invite(id, buyer);
         vm.prank(buyer);
-        uint256 id = escrow.createEscrow{value: amount}(inviteSigner, TERMS);
-        vm.startPrank(seller);
-        escrow.joinEscrow(id, _invite(id, seller));
+        escrow.fundEscrow{value: amount}(id, invite);
+        vm.prank(seller);
         escrow.markShipped(id);
-        vm.stopPrank();
         vm.prank(buyer);
         escrow.confirmReceipt(id);
 
@@ -743,7 +780,7 @@ contract EscrowTest is Test {
 
     function testFuzz_timeouts_respectDeadline(uint256 elapsed) public {
         elapsed = bound(elapsed, 0, 30 days);
-        uint256 id = _joined();
+        uint256 id = _funded();
         vm.warp(block.timestamp + elapsed);
         uint256 timeout = escrow.SHIP_TIMEOUT();
 
@@ -768,7 +805,7 @@ contract EscrowTest is Test {
     }
 }
 
-/// Buyer that tries to re-enter withdraw() from its receive hook.
+// Buyer that tries to re-enter withdraw() from receive().
 contract Reentrant {
     Escrow immutable escrow;
     bool public reentryBlocked;
@@ -777,9 +814,8 @@ contract Reentrant {
         escrow = _escrow;
     }
 
-    function createAndCancel(uint256 amount) external {
-        uint256 id = escrow.createEscrow{value: amount}(address(1), bytes32(0));
-        escrow.cancelEscrow(id);
+    function fund(uint256 id, uint256 amount, bytes calldata invite) external {
+        escrow.fundEscrow{value: amount}(id, invite);
     }
 
     function attack() external {
@@ -787,15 +823,14 @@ contract Reentrant {
     }
 
     receive() external payable {
-        // Swallow the revert so the outer withdraw still succeeds and we can
-        // check the attacker got exactly what it was owed, nothing more.
+        // ignore the revert so the outer withdraw still succeeds
         try escrow.withdraw() {} catch {
             reentryBlocked = true;
         }
     }
 }
 
-/// Buyer contract with no receive hook, so every ETH transfer to it fails.
+// Buyer without receive(), so every ETH transfer to it fails.
 contract Rejecter {
     Escrow immutable escrow;
 
@@ -803,9 +838,8 @@ contract Rejecter {
         escrow = _escrow;
     }
 
-    function createAndCancel(uint256 amount) external {
-        uint256 id = escrow.createEscrow{value: amount}(address(1), bytes32(0));
-        escrow.cancelEscrow(id);
+    function fund(uint256 id, uint256 amount, bytes calldata invite) external {
+        escrow.fundEscrow{value: amount}(id, invite);
     }
 
     function withdraw() external {

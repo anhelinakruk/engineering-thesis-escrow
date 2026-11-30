@@ -2,11 +2,6 @@
 //  BackendService.swift
 //  escrow
 //
-//  Thin HTTP client for the Rust backend: SIWE auth and the escrow
-//  descriptions (deal terms kept off-chain). Pure networking — no crypto.
-//  Signing happens in the Rust/AlloySwift layer; this only carries the
-//  already-built message, signature or JWT to the server.
-//
 
 import Foundation
 
@@ -34,7 +29,6 @@ struct BackendService {
         self.baseURL = baseURL
     }
 
-    /// `GET /api/auth/nonce
     func getNonce() async throws -> String {
         guard let url = URL(string: "\(baseURL)/api/auth/nonce") else {
             throw BackendError.invalidURL
@@ -48,7 +42,6 @@ struct BackendService {
         }
     }
 
-    /// `POST /api/auth/verify
     func verifyAndLogin(
         message: String,
         signature: String,
@@ -75,7 +68,6 @@ struct BackendService {
         }
     }
 
-    /// `POST /api/escrows/:id/description`
     func saveDescription(escrowId: UInt64, description: String, token: String) async throws {
         var request = try authorized("/api/escrows/\(escrowId)/description", token: token)
         request.httpMethod = "POST"
@@ -85,8 +77,6 @@ struct BackendService {
         try Self.ensureOK(response, data)
     }
 
-    /// `GET /api/escrows/descriptions?ids=…` — only the caller's own escrows
-    /// come back; escrows without a description are absent.
     func descriptions(escrowIds: [UInt64], token: String) async throws -> [UInt64: EscrowDescriptionResponse] {
         guard !escrowIds.isEmpty else { return [:] }
         let ids = escrowIds.map(String.init).joined(separator: ",")
@@ -101,8 +91,6 @@ struct BackendService {
         }
     }
 
-    /// `GET /api/escrows/:id/description?key=…` — terms for an invite link's
-    /// holder. nil when the key is wrong or there is no description.
     func inviteDescription(escrowId: UInt64, key: String, token: String) async throws -> String? {
         var components = URLComponents()
         components.path = "/api/escrows/\(escrowId)/description"
@@ -120,7 +108,6 @@ struct BackendService {
         }
     }
 
-    /// `GET /api/auth/me` — false only when the server rejects the session (401).
     func isSessionValid(token: String) async throws -> Bool {
         let request = try authorized("/api/auth/me", token: token)
         let (data, response) = try await URLSession.shared.data(for: request)
