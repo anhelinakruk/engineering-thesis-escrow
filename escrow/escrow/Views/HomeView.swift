@@ -228,7 +228,7 @@ struct HomeView: View {
     // MARK: Transactions
 
     private var emptyState: some View {
-        Text(vm.isLoading ? "Loading…" : "No transactions yet. Create one and share the link with the seller.")
+        Text(vm.isLoading ? "Loading…" : "No transactions yet. Create an offer and share the link with the buyer.")
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity)
