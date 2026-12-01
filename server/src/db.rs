@@ -29,10 +29,8 @@ pub struct Nonce {
     pub iat: Option<String>,
 }
 
-/// Off-chain terms of an escrow. Keyed by contract + id because ids restart at
-/// 0 on every deployment. `invite_key` travels in the invite link and lets
-/// someone who isn't a party yet (the seller-to-be) read the terms.
 #[derive(Debug, Serialize, Deserialize)]
+// Keyed by contract + id, because ids start from 0 on every deployment.
 pub struct EscrowDescription {
     pub escrow_id: i64,
     pub description: String,
@@ -55,7 +53,6 @@ impl AppState {
         Ok(AppState { database: Arc::new(client), rpc_url, escrow_contract })
     }
 
-    /// Address of the user a JWT `sub` (a `user:…` record id) points to.
     pub async fn get_user_address(&self, user_id: &str) -> Result<Option<String>> {
         let mut result = self
             .database
@@ -66,7 +63,6 @@ impl AppState {
         Ok(addresses.into_iter().next())
     }
 
-    /// Fails if the escrow already has a description (unique index).
     pub async fn save_description(&self, escrow_id: u64, description: &str, invite_key: &str) -> Result<()> {
         self.database
             .query(
@@ -132,7 +128,6 @@ impl AppState {
         Ok(())
     }
 
-    /// Deletes the nonce while reading it, so a signed message logs in once.
     pub async fn take_nonce(&self, value: &str) -> Result<Option<Nonce>> {
         let mut result = self
             .database

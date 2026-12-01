@@ -2,9 +2,6 @@
 //  LockView.swift
 //  escrow
 //
-//  Shown over the wallet when a stored session is restored on launch. Prompts
-//  Face ID / Touch ID automatically; the button re-tries if the user cancels.
-//
 
 import SwiftUI
 

@@ -2,14 +2,10 @@
 //  EscrowDisplay.swift
 //  escrow
 //
-//  Presentation helpers shared by the escrow screens. Identity is just the
-//  wallet address, so avatars, initials and colours are derived from it.
-//
 
 import SwiftUI
 
 extension String {
-    /// "0x7F3a9...E2b" -> "0x7F3a…9E2b"
     var shortAddress: String {
         count > 12 ? "\(prefix(6))…\(suffix(4))" : self
     }
@@ -20,12 +16,10 @@ func sameAddress(_ a: EthAddress?, _ b: EthAddress?) -> Bool {
     return a.lowercased() == b.lowercased()
 }
 
-/// Formats a wei amount as ETH with 2–4 decimals, e.g. "0.82" or "2.4810".
 func ethText(_ wei: String) -> String {
     Wei.toEth(wei).formatted(.number.precision(.fractionLength(2...4)))
 }
 
-/// Shown before every action that sends a transaction (NFR11).
 let networkFeeNote = "Small network fee (gas)"
 
 struct AddressAvatar: View {
@@ -46,7 +40,6 @@ struct AddressAvatar: View {
         .background(address.map(Self.color) ?? Color.white.opacity(0.08), in: Circle())
     }
 
-    /// Stable hue from the address, so the same wallet always gets the same colour.
     private static func color(for address: EthAddress) -> Color {
         let hue = address.lowercased().unicodeScalars.reduce(0) { ($0 * 31 + Int($1.value)) % 360 }
         return Color(hue: Double(hue) / 360, saturation: 0.45, brightness: 0.75)
@@ -62,6 +55,8 @@ extension EscrowState {
         case .completed: return "Completed"
         case .refunded: return "Refunded"
         case .disputed: return "Disputed"
+        case .resolved: return "Resolved"
+        case .cancelled: return "Cancelled"
         }
     }
 
@@ -73,6 +68,8 @@ extension EscrowState {
         case .shipped: return Color(red: 0.40, green: 0.60, blue: 0.90)
         case .refunded: return Color(red: 0.90, green: 0.40, blue: 0.45)
         case .disputed: return Color(red: 0.90, green: 0.62, blue: 0.30)
+        case .resolved: return Color(red: 0.62, green: 0.55, blue: 0.85)
+        case .cancelled: return Color(white: 0.55)
         }
     }
 }
@@ -80,27 +77,32 @@ extension EscrowState {
 extension Escrow {
     func isBuyer(_ me: EthAddress) -> Bool { sameAddress(buyer, me) }
 
-    /// The other party from `me`'s point of view; nil while no seller has joined.
     func counterparty(of me: EthAddress) -> EthAddress? {
         isBuyer(me) ? seller : buyer
     }
 
-    /// The key rides along so the link's holder can read the terms.
+    var arbiterMailURL: URL? {
+        var components = URLComponents()
+        components.scheme = "mailto"
+        components.path = AppConfig.arbiterEmail
+        components.queryItems = [URLQueryItem(name: "subject", value: "Escrow #\(id) – dispute")]
+        return components.url
+    }
+
     var inviteURL: URL {
         var components = URLComponents()
         components.scheme = "escrow"
         components.host = "join"
         components.path = "/\(id)"
-        if let inviteKey {
-            components.queryItems = [URLQueryItem(name: "k", value: inviteKey)]
-        }
+        components.queryItems = [("k", inviteKey), ("j", joinKey)]
+            .compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }
+        if components.queryItems?.isEmpty == true { components.queryItems = nil }
         return components.url!
     }
 }
 
 extension View {
-    /// Shows the escrow view-model's error. Attached per screen because an
-    /// alert on a view covered by a sheet never appears.
+    // Attached per screen: an alert under a sheet is never shown.
     func escrowErrorAlert(_ vm: EscrowViewModel) -> some View {
         alert(
             "Something went wrong",

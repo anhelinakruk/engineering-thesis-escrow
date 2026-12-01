@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts everything the app needs on this Mac: the Podman VM, SurrealDB with
+# Starts everything the app needs on this Mac: Docker, SurrealDB with
 # the schema, and the Rust backend (in the foreground; Ctrl+C stops it).
 # The chain itself is Sepolia (or Anvil), configured in .env and Config.swift.
 set -euo pipefail
@@ -7,8 +7,13 @@ cd "$(dirname "$0")"
 
 set -a; source .env; set +a
 
-podman machine start 2>/dev/null || true   # "already running" is fine
-podman compose up -d
+export PATH="$PATH:/Applications/Docker.app/Contents/Resources/bin"
+if ! docker info >/dev/null 2>&1; then
+  open -a Docker
+  echo "Waiting for Docker..."
+  until docker info >/dev/null 2>&1; do sleep 2; done
+fi
+docker compose up -d
 
 echo "Waiting for SurrealDB..."
 until curl -sf "http://${SURREALDB_ADDRESS}/health" >/dev/null; do sleep 1; done

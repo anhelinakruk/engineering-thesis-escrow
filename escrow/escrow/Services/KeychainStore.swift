@@ -2,17 +2,10 @@
 //  KeychainStore.swift
 //  escrow
 //
-//  Thin wrapper over the iOS Keychain for the wallet's secrets (mnemonic,
-//  address). Values are stored as generic-password items under one service.
-//  The mnemonic never leaves the device; Swift only holds it long enough to
-//  hand to the Rust signing layer.
-//
 
 import Foundation
 import Security
 
-/// Shared Keychain identifiers so the wallet and auth layers agree on where the
-/// secrets live.
 enum WalletKeychainKeys {
     static let service = "com.escrow.wallet"
     static let mnemonic = "wallet_mnemonic"
@@ -30,8 +23,7 @@ struct KeychainStore {
             kSecAttrService as String: service,
             kSecAttrAccount as String: key,
             kSecValueData as String: data,
-            // ThisDeviceOnly keeps the secrets out of backups and device
-            // migration, so the recovery phrase never leaves this phone (NFR1).
+            // not included in backups or device migration
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
         ]
         SecItemDelete(query as CFDictionary)

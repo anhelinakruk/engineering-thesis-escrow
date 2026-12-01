@@ -2,14 +2,9 @@
 //  TransactionDetailView.swift
 //  escrow
 //
-//  Detail screen for a single escrow, pushed from the wallet list. Shows the
-//  state-machine progress, amount and counterparty, plus the actions the
-//  contract allows for this user's role in the current state.
-//
 
 import SwiftUI
 
-/// A button the detail screen can show; every one maps to a contract call.
 private struct DetailAction: Identifiable {
     let action: EscrowAction
     let title: String
@@ -23,23 +18,21 @@ struct TransactionDetailView: View {
     @EnvironmentObject private var vm: EscrowViewModel
     let escrow: Escrow
 
-    /// The last step names how the deal ended.
     private var steps: [String] {
-        ["Created", "Funded", "Sent", transaction.state == .refunded ? "Refunded" : "Completed"]
+        ["Created", "Funded", "Sent",
+         [.refunded, .resolved, .cancelled].contains(transaction.state) ? transaction.state.label : "Completed"]
     }
 
     @State private var showingInviteLink = false
     @State private var pendingAction: DetailAction?
 
-    /// The list refreshes after every action; show the fresh copy when there is one.
     private var transaction: Escrow {
         vm.escrows.first { $0.id == escrow.id } ?? escrow
     }
 
     private var isBuyer: Bool { transaction.isBuyer(vm.myAddress) }
 
-    /// Still accepting a seller: funded and nobody has joined.
-    private var isOpen: Bool { transaction.state == .funded }
+    private var isOpen: Bool { transaction.state == .created }
 
     var body: some View {
         ScrollView {
@@ -50,6 +43,9 @@ struct TransactionDetailView: View {
                 if let description = transaction.description {
                     descriptionSection(description)
                 }
+                if transaction.state == .disputed, let mail = transaction.arbiterMailURL {
+                    arbiterContact(mail)
+                }
             }
             .padding(.horizontal, 24)
             .padding(.top, 8)
@@ -58,7 +54,7 @@ struct TransactionDetailView: View {
         .navigationTitle("Transaction")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if isBuyer && transaction.seller == nil && transaction.state == .funded {
+            if !isBuyer && isOpen {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showingInviteLink = true
@@ -231,10 +227,10 @@ struct TransactionDetailView: View {
             HStack(spacing: 12) {
                 AddressAvatar(address: other)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(other?.shortAddress ?? (isOpen ? "Waiting for the seller" : "No seller joined"))
+                    Text(other?.shortAddress ?? (isOpen ? "Waiting for a buyer" : "No buyer paid"))
                         .font(.headline)
                         .foregroundStyle(.white)
-                    Text(other == nil && isOpen ? "Share the invite link to let them join" : "Escrow #\(transaction.id)")
+                    Text(other == nil && isOpen ? "Share the invite link so they can pay" : "Escrow #\(transaction.id)")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -245,6 +241,33 @@ struct TransactionDetailView: View {
                 Color.white.opacity(0.04),
                 in: RoundedRectangle(cornerRadius: 16, style: .continuous)
             )
+        }
+    }
+
+    private func arbiterContact(_ mail: URL) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            label("ARBITER")
+            Link(destination: mail) {
+                HStack(spacing: 12) {
+                    Image(systemName: "envelope")
+                        .font(.title3)
+                        .foregroundStyle(Color.brandTeal)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Contact the arbiter")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                        Text("\(AppConfig.arbiterEmail) · describe the problem, add photos")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(16)
+                .background(
+                    Color.white.opacity(0.04),
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                )
+            }
         }
     }
 
@@ -271,10 +294,11 @@ struct TransactionDetailView: View {
 
     // MARK: Derived
 
-    /// A cancelled or expired escrow skips "Sent"; the contract sets the
-    /// confirm deadline only when the seller ships, so it marks that step.
+    // A cancelled offer skips Funded, a refund skips Sent.
     private func reached(_ index: Int) -> Bool {
-        index <= currentStep && (index != 2 || transaction.confirmDeadline != nil)
+        index <= currentStep
+            && (index != 1 || transaction.buyer != nil)
+            && (index != 2 || transaction.confirmDeadline != nil)
     }
 
     private var currentStep: Int {
@@ -282,7 +306,7 @@ struct TransactionDetailView: View {
         case .created: return 0
         case .funded: return 1
         case .shipped, .disputed: return 2
-        case .completed, .refunded: return 3
+        case .completed, .refunded, .resolved, .cancelled: return 3
         }
     }
 
@@ -292,13 +316,14 @@ struct TransactionDetailView: View {
 
     private var statusSubtitle: String {
         switch transaction.state {
-        case .created: return "Escrow created. Waiting for the buyer to lock the funds."
-        case .funded where transaction.seller == nil: return "Funds are locked. Waiting for the seller to join."
-        case .funded: return "Funds are locked. Waiting for the seller to ship the item."
+        case .created: return "Offer published. Waiting for the buyer to pay."
+        case .funded: return "The buyer paid. The funds are locked until the item arrives; the seller ships next."
         case .shipped: return "The seller has shipped the item. Once it arrives, confirm receipt to release the funds."
         case .completed: return "The deal is complete. The funds were released to the seller."
         case .refunded: return "The funds were returned to the buyer."
         case .disputed: return "A dispute is under review by the arbiter."
+        case .resolved: return "The arbiter split the funds between the buyer and the seller."
+        case .cancelled: return "The seller withdrew the offer. No funds were moved."
         }
     }
 
@@ -306,18 +331,18 @@ struct TransactionDetailView: View {
         deadline.map { $0 <= .now } ?? false
     }
 
-    /// Mirrors the contract's require() checks so only callable actions show up.
+    // Same conditions as the contract's require checks.
     private var primaryAction: DetailAction? {
         switch (transaction.state, isBuyer) {
-        case (.funded, true) where transaction.seller == nil:
-            return DetailAction(action: .cancel, title: "Cancel escrow",
-                                confirmation: "Your funds come back to you, ready to claim.",
+        case (.created, false):
+            return DetailAction(action: .cancel, title: "Cancel offer",
+                                confirmation: "Nobody has paid yet. The invite link stops working.",
                                 icon: "xmark.circle", isDestructive: true)
         case (.funded, true) where passed(transaction.shipDeadline):
             return DetailAction(action: .refundExpired, title: "Reclaim funds",
                                 confirmation: "The seller missed the shipping deadline. Your funds come back to you.",
                                 icon: "arrow.uturn.backward.circle")
-        case (.funded, false):
+        case (.funded, false) where !passed(transaction.shipDeadline):
             return DetailAction(action: .markShipped, title: "Mark as shipped",
                                 confirmation: "The buyer then has 7 days to confirm receipt.",
                                 icon: "shippingbox")
@@ -335,10 +360,18 @@ struct TransactionDetailView: View {
     }
 
     private var secondaryAction: DetailAction? {
-        guard transaction.state == .shipped else { return nil }
-        return DetailAction(action: .raiseDispute, title: "Report a dispute",
-                            confirmation: "The arbiter will decide who gets the funds.",
-                            icon: "exclamationmark.triangle", isDestructive: true)
+        switch (transaction.state, isBuyer) {
+        case (.funded, false):
+            return DetailAction(action: .cancel, title: "Cancel & refund the buyer",
+                                confirmation: "The buyer gets the full amount back. This can't be undone.",
+                                icon: "arrow.uturn.backward.circle", isDestructive: true)
+        case (.shipped, _):
+            return DetailAction(action: .raiseDispute, title: "Report a dispute",
+                                confirmation: "The arbiter will decide who gets the funds. Then write to \(AppConfig.arbiterEmail) and describe what happened.",
+                                icon: "exclamationmark.triangle", isDestructive: true)
+        default:
+            return nil
+        }
     }
 }
 

@@ -2,9 +2,6 @@
 //  RecoveryPhraseView.swift
 //  escrow
 //
-//  Step 2 of wallet creation: show the 12-word recovery phrase and make the
-//  user acknowledge they saved it before continuing.
-//
 
 import SwiftUI
 import UIKit

@@ -2,15 +2,12 @@
 //  Escrow.swift
 //  escrow
 //
-//  Domain models mirroring the on-chain escrow contract. Pure value types,
-//  no UI and no networking — this is the shared vocabulary the rest of the
-//  app (and later the Rust/UniFFI layer) speaks.
-//
 
 import Foundation
 
 typealias EthAddress = String
 
+// Same order as Escrow.State in the contract.
 enum EscrowState: String {
     case created
     case funded
@@ -18,11 +15,11 @@ enum EscrowState: String {
     case completed
     case disputed
     case refunded
+    case resolved
+    case cancelled
 }
 
-/// State-changing calls on an existing escrow (everything except create and withdraw).
 enum EscrowAction {
-    case join
     case cancel
     case markShipped
     case confirmReceipt
@@ -33,30 +30,28 @@ enum EscrowAction {
 
 struct Escrow: Identifiable, Hashable {
     let id: UInt64
-    let buyer: EthAddress
-    let seller: EthAddress?
+    let buyer: EthAddress?
+    let seller: EthAddress
     let amountWei: String
     let state: EscrowState
     let shipDeadline: Date?
     let confirmDeadline: Date?
-    /// Deal terms written by the buyer; kept by the backend, not on-chain.
     var description: String? = nil
-    /// Secret that lets the invite link's holder read `description`; the
-    /// backend hands it only to the buyer.
     var inviteKey: String? = nil
+    var inviteSigner: EthAddress = ""
+    var joinKey: String? = nil
 }
 
-/// Exact ETH <-> wei conversion. Decimal, not Double: amounts are money and
-/// 18 decimal places don't fit in a Double.
+// Decimal, not Double: 18 decimal places don't fit in a Double.
 enum Wei {
     private static let perEth = Decimal(sign: .plus, exponent: 18, significand: 1)
 
-    /// "0.5" or "0,5" -> "500000000000000000"; nil for empty, negative or
-    /// more precise than 1 wei.
     static func from(eth: String) -> String? {
         let normalized = eth.trimmingCharacters(in: .whitespaces)
             .replacingOccurrences(of: ",", with: ".")
-        guard let value = Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")),
+        // Decimal(string:) also accepts a valid prefix ("0.5.1" -> 0.5).
+        guard normalized.wholeMatch(of: /\d+(\.\d*)?|\.\d+/) != nil,
+              let value = Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")),
               value > 0
         else { return nil }
 
@@ -69,5 +64,15 @@ enum Wei {
 
     static func toEth(_ wei: String) -> Decimal {
         (Decimal(string: wei) ?? 0) / perEth
+    }
+}
+
+// The server counts Unicode scalars (Rust chars()), an emoji can be several.
+enum Terms {
+    static let maxScalars = 500
+
+    static func limited(_ text: String) -> String {
+        guard text.unicodeScalars.count > maxScalars else { return text }
+        return String(String.UnicodeScalarView(text.unicodeScalars.prefix(maxScalars)))
     }
 }

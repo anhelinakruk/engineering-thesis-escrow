@@ -2,10 +2,6 @@
 //  NewTransactionView.swift
 //  escrow
 //
-//  Presented as a sheet from the wallet home. The buyer sets an amount and an
-//  optional description, then locks the funds into a new escrow. Once it is
-//  on-chain the sheet turns into the invite preview, ready to share.
-//
 
 import SwiftUI
 
@@ -48,7 +44,7 @@ struct NewTransactionView: View {
                 .padding(.top, 8)
             }
             .background(Color.appBackground)
-            .navigationTitle("New transaction")
+            .navigationTitle("New offer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -65,12 +61,12 @@ struct NewTransactionView: View {
                 Button {
                     focusedField = nil
                     Task {
-                        guard let id = await vm.createEscrow(amountEth: amount, description: details) else { return }
+                        guard let id = await vm.createOffer(priceEth: amount, description: details) else { return }
                         created = await vm.escrow(id: id)
                         if created == nil { dismiss() }
                     }
                 } label: {
-                    Text(vm.isSending ? "Locking funds…" : "Create & lock funds")
+                    Text(vm.isSending ? "Creating offer…" : "Create offer")
                         .font(.headline)
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
@@ -91,7 +87,7 @@ struct NewTransactionView: View {
 
     private var amountCard: some View {
         VStack(spacing: 6) {
-            Text("TRANSACTION AMOUNT")
+            Text("PRICE")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -107,7 +103,6 @@ struct NewTransactionView: View {
                     .font(.title)
                     .foregroundStyle(.secondary)
             }
-
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 24)
@@ -116,14 +111,13 @@ struct NewTransactionView: View {
             Color.white.opacity(0.04),
             in: RoundedRectangle(cornerRadius: 18, style: .continuous)
         )
-        // The amount field is small; let a tap anywhere on the card focus it.
         .contentShape(Rectangle())
         .onTapGesture { focusedField = .amount }
     }
 
     private var descriptionField: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("DESCRIPTION / TERMS (OPTIONAL)")
+            Text("ITEM & TERMS (OPTIONAL)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -141,9 +135,9 @@ struct NewTransactionView: View {
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: 90)
                     .focused($focusedField, equals: .details)
-                    // The backend rejects longer terms; stop typing at the limit instead.
                     .onChange(of: details) { _, new in
-                        if new.count > 500 { details = String(new.prefix(500)) }
+                        // same limit as the server
+                        details = Terms.limited(new)
                     }
             }
             .padding(12)
@@ -159,11 +153,11 @@ struct NewTransactionView: View {
             HStack(spacing: 8) {
                 Image(systemName: "lock.fill")
                     .foregroundStyle(Color.brandTeal)
-                Text("Your funds stay safe")
+                Text("How you get paid safely")
                     .font(.headline)
                     .foregroundStyle(Color.brandTeal)
             }
-            Text("Your ETH will be locked in a smart contract. If the seller doesn't join or ship in time, you can take it back.")
+            Text("The buyer pays this price into a smart contract before you ship. Once they confirm receipt, or the confirmation window passes, the funds are yours to claim. The description can't be changed later.")
                 .font(.subheadline)
                 .foregroundStyle(.white)
             Label(networkFeeNote, systemImage: "fuelpump")

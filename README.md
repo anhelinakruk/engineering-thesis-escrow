@@ -1,8 +1,10 @@
 # engineering-thesis-escrow
 Decentralized escrow system for peer-to-peer commerce, built on Ethereum smart contracts with a native iOS app.
 
-The contract is deployed on Sepolia at
-[`0x9c5776bcF1f1eA263D35a73Eca07112ff132EA12`](https://sepolia.etherscan.io/address/0x9c5776bcF1f1eA263D35a73Eca07112ff132EA12).
+The seller creates an offer (price and description) and shares an invite link; the buyer opens it and pays, which locks the funds in the contract until the item arrives, a timeout passes or the arbiter settles a dispute.
+
+The contract is deployed and verified on Sepolia at
+[`0xdD72B3a21a7532862AB5beC4501AD683Dc0849D8`](https://sepolia.etherscan.io/address/0xdD72B3a21a7532862AB5beC4501AD683Dc0849D8#code).
 
 ## Running locally
 
@@ -12,11 +14,11 @@ The contract is deployed on Sepolia at
 ./start-dev.sh
 ```
 
-Starts the Podman VM, SurrealDB with the schema from `fixtures/setup.surql`, and the Rust backend on port 3000 (Ctrl+C stops it). Then open `escrow/escrow.xcodeproj` in Xcode and run the app on a simulator.
+Starts Docker Desktop if needed, SurrealDB with the schema from `fixtures/setup.surql`, and the Rust backend on port 3000 (Ctrl+C stops it). Then open `escrow/escrow.xcodeproj` in Xcode and run the app on a simulator.
 
 ### One-time setup
 
-Requirements: Xcode, Rust, Foundry, Podman with `podman compose`, and [alloy-swift](https://github.com/anhelinakruk/alloy-swift) cloned to `../visoft/alloy-swift` next to this repository (the Xcode project references it as a local Swift package).
+Requirements: Xcode, Rust, Foundry, Docker Desktop, and [alloy-swift](https://github.com/anhelinakruk/alloy-swift) cloned to `../visoft/alloy-swift` next to this repository (the Xcode project references it as a local Swift package).
 
 1. `cp .env.example .env` and set `RPC_URL` (Sepolia endpoint), `ESCROW_CONTRACT` and `JWT_SECRET`.
 2. `cp escrow/Secrets.example.swift escrow/escrow/Secrets.swift` and put the same Sepolia endpoint in it.
@@ -40,7 +42,8 @@ asks the node for the gas estimate, which matters on Sepolia:
 
 ```bash
 cast send <contract> "resolveForBuyer(uint256)" <id> --rpc-url <rpc> --account <arbiter>
-# or "resolveForSeller(uint256)" to pay the seller
+# or "resolveForSeller(uint256)" to pay the seller, or split the amount:
+cast send <contract> "resolveSplit(uint256,uint256)" <id> <wei to seller> --rpc-url <rpc> --account <arbiter>
 ```
 
 `contracts/script/Resolve.s.sol` does the same on a local Anvil chain. On

@@ -2,11 +2,6 @@
 //  EscrowService.swift
 //  escrow
 //
-//  The boundary between the SwiftUI layer and the escrows. On-chain work
-//  (ABI encoding, signing, RPC) happens in Rust via AlloySwift; the deal
-//  descriptions come from the backend. This file passes the Keychain-held
-//  mnemonic / JWT down and maps the results to app models.
-//
 
 import Foundation
 import AlloySwift
@@ -15,7 +10,6 @@ enum EscrowError: Error, LocalizedError {
     case noWallet
     case invalidAmount
     case invalidAddress
-    /// The chain or the contract said no; carries its reason when there is one.
     case chain(String)
 
     var errorDescription: String? {
@@ -37,20 +31,18 @@ protocol EscrowService {
 
     // MARK: Reads
     func listEscrows() async throws -> [Escrow]
-    /// `inviteKey` comes from an invite link and unlocks the description for
-    /// someone who isn't a party yet.
     func escrow(id: UInt64, inviteKey: String?) async throws -> Escrow
     func balanceWei() async throws -> String
     func pendingWithdrawalWei() async throws -> String
 
+    func isInviteKey(_ joinKey: String, for escrow: Escrow) -> Bool
+
     // MARK: Writes
-    /// Creates and funds a new escrow; returns the id to share with the seller.
-    func createEscrow(amountWei: String) async throws -> UInt64
-    /// Write-once deal terms; only the escrow's buyer may set them.
+    func createOffer(priceWei: String, terms: String) async throws -> UInt64
+    func fund(id: UInt64, joinKey: String) async throws
     func saveDescription(_ description: String, escrowId: UInt64) async throws
     func perform(_ action: EscrowAction, id: UInt64) async throws
     func withdraw() async throws
-    /// Plain ETH transfer from the wallet to any address.
     func transfer(to: EthAddress, amountWei: String) async throws
 }
 
@@ -65,23 +57,38 @@ struct AlloyEscrowService: EscrowService {
     }
 
     func listEscrows() async throws -> [Escrow] {
-        let escrows = try await mapErrors {
+        let infos = try await mapErrors {
             try await listEscrowsFor(rpcUrl: rpcURL, contract: contract, address: myAddress)
-                .map(Escrow.init)
         }
-        return await withDescriptions(escrows)
+        let escrows = await withDescriptions(infos.map(Escrow.init), committedTo: infos)
+        return escrows.map { escrow in
+            var escrow = escrow
+            escrow.joinKey = keychain.read(joinKeyName(escrow.id))
+            return escrow
+        }
     }
 
     func escrow(id: UInt64, inviteKey: String?) async throws -> Escrow {
-        var escrow = try await mapErrors {
-            Escrow(try await getEscrow(rpcUrl: rpcURL, contract: contract, id: id))
+        let info = try await mapErrors {
+            try await getEscrow(rpcUrl: rpcURL, contract: contract, id: id)
         }
-        escrow = await withDescriptions([escrow])[0]
+        var escrow = await withDescriptions([Escrow(info)], committedTo: [info])[0]
         if escrow.description == nil, let inviteKey,
-           let token = keychain.read(WalletKeychainKeys.token) {
-            escrow.description = try? await backend.inviteDescription(escrowId: id, key: inviteKey, token: token)
+           let token = keychain.read(WalletKeychainKeys.token),
+           let description = try? await backend.inviteDescription(escrowId: id, key: inviteKey, token: token),
+           termsHash(description: description) == info.termsHash {
+            escrow.description = description
         }
+        escrow.joinKey = keychain.read(joinKeyName(id))
         return escrow
+    }
+
+    func isInviteKey(_ joinKey: String, for escrow: Escrow) -> Bool {
+        (try? inviteKeyAddress(privateKey: joinKey)).map { sameAddress($0, escrow.inviteSigner) } ?? false
+    }
+
+    private func joinKeyName(_ id: UInt64) -> String {
+        "invite_key_\(contract.lowercased())_\(id)"
     }
 
     func saveDescription(_ description: String, escrowId: UInt64) async throws {
@@ -91,16 +98,19 @@ struct AlloyEscrowService: EscrowService {
         try await backend.saveDescription(escrowId: escrowId, description: description, token: token)
     }
 
-    /// Descriptions are a nice-to-have: if the backend is unreachable the
-    /// escrows still show, just without their terms.
-    private func withDescriptions(_ escrows: [Escrow]) async -> [Escrow] {
+    private func withDescriptions(_ escrows: [Escrow], committedTo infos: [EscrowInfo]) async -> [Escrow] {
         guard let token = keychain.read(WalletKeychainKeys.token),
               let descriptions = try? await backend.descriptions(escrowIds: escrows.map(\.id), token: token)
         else { return escrows }
+        // Descriptions that don't match the on-chain terms hash are dropped.
+        let committed = Dictionary(uniqueKeysWithValues: infos.map { ($0.id, $0.termsHash) })
         return escrows.map { escrow in
             var escrow = escrow
-            escrow.description = descriptions[escrow.id]?.description
             escrow.inviteKey = descriptions[escrow.id]?.inviteKey
+            if let description = descriptions[escrow.id]?.description,
+               termsHash(description: description) == committed[escrow.id] {
+                escrow.description = description
+            }
             return escrow
         }
     }
@@ -115,12 +125,23 @@ struct AlloyEscrowService: EscrowService {
         }
     }
 
-    func createEscrow(amountWei: String) async throws -> UInt64 {
+    func createOffer(priceWei: String, terms: String) async throws -> UInt64 {
         let mnemonic = try mnemonic()
-        return try await mapErrors {
-            try await AlloySwift.createEscrow(
-                mnemonic: mnemonic, rpcUrl: rpcURL, contract: contract, amountWei: amountWei
+        let invite = generateInviteKey()
+        let id = try await mapErrors {
+            try await AlloySwift.createOffer(
+                mnemonic: mnemonic, rpcUrl: rpcURL, contract: contract, priceWei: priceWei,
+                inviteSigner: invite.address, termsHash: termsHash(description: terms)
             )
+        }
+        keychain.save(invite.privateKey, for: joinKeyName(id))
+        return id
+    }
+
+    func fund(id: UInt64, joinKey: String) async throws {
+        let mnemonic = try mnemonic()
+        _ = try await mapErrors {
+            try await fundEscrow(mnemonic: mnemonic, rpcUrl: rpcURL, contract: contract, id: id, inviteKey: joinKey)
         }
     }
 
@@ -156,9 +177,6 @@ struct AlloyEscrowService: EscrowService {
         return mnemonic
     }
 
-    /// Rust errors arrive as one long provider string; keep only the
-    /// contract's revert reason (e.g. "only buyer can confirm") when present,
-    /// and turn an unreachable node into something a user can act on (NFR7).
     private func mapErrors<T>(_ work: () async throws -> T) async throws -> T {
         do {
             return try await work()
@@ -167,6 +185,7 @@ struct AlloyEscrowService: EscrowService {
         }
     }
 
+    // Keeps only the contract's revert reason from the provider error.
     static func reason(_ error: AlloyError) -> String {
         let message: String
         switch error {
@@ -196,7 +215,8 @@ private extension Escrow {
             amountWei: info.amountWei,
             state: EscrowState(info.state),
             shipDeadline: info.shipDeadline.map { Date(timeIntervalSince1970: TimeInterval($0)) },
-            confirmDeadline: info.confirmDeadline.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+            confirmDeadline: info.confirmDeadline.map { Date(timeIntervalSince1970: TimeInterval($0)) },
+            inviteSigner: info.inviteSigner
         )
     }
 }
@@ -210,6 +230,8 @@ private extension EscrowState {
         case .completed: self = .completed
         case .disputed: self = .disputed
         case .refunded: self = .refunded
+        case .resolved: self = .resolved
+        case .cancelled: self = .cancelled
         }
     }
 }
@@ -217,7 +239,6 @@ private extension EscrowState {
 private extension EscrowAction {
     var alloy: AlloySwift.EscrowAction {
         switch self {
-        case .join: return .join
         case .cancel: return .cancel
         case .markShipped: return .markShipped
         case .confirmReceipt: return .confirmReceipt

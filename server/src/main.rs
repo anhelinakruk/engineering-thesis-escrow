@@ -10,7 +10,7 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use alloy::primitives::Address;
+use alloy::primitives::{keccak256, Address, B256};
 use db::AppState;
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
@@ -19,6 +19,7 @@ use tower_http::cors::CorsLayer;
 #[tokio::main]
 async fn main() {
     dotenvy::dotenv().ok();
+    auth::jwt_secret().expect("JWT_SECRET must be set");
 
     let db_address =
         std::env::var("SURREALDB_ADDRESS").unwrap_or_else(|_| "localhost:8000".to_string());
@@ -77,7 +78,6 @@ struct SaveDescriptionRequest {
     description: String,
 }
 
-/// Trimmed description, or why it is rejected.
 fn validate_description(raw: &str) -> Result<&str, &'static str> {
     let description = raw.trim();
     if description.is_empty() {
@@ -89,10 +89,6 @@ fn validate_description(raw: &str) -> Result<&str, &'static str> {
     Ok(description)
 }
 
-/// `POST /api/escrows/:id/description` — the buyer attaches the deal terms
-/// once. JWT-gated, and the caller must be the escrow's buyer on-chain, so
-/// nobody else can put words in the buyer's mouth. Write-once: terms can't
-/// change after the seller has seen them.
 async fn save_description(
     claims: Claims,
     State(state): State<AppState>,
@@ -109,11 +105,14 @@ async fn save_description(
         Ok(None) => return error(StatusCode::UNAUTHORIZED, "unknown user"),
         Err(e) => return internal_error(e),
     };
-    let buyer = match chain::escrow_parties(&state.rpc_url, state.escrow_contract, escrow_id).await {
-        Ok((buyer, _)) => buyer,
+    let onchain = match chain::escrow_record(&state.rpc_url, state.escrow_contract, escrow_id).await {
+        Ok(record) => record,
         Err(e) => return internal_error(e),
     };
-    if let Err((status, why)) = check_can_describe(&caller, buyer) {
+    if let Err((status, why)) = check_can_describe(&caller, onchain.seller) {
+        return error(status, why);
+    }
+    if let Err((status, why)) = check_matches_terms(description, onchain.terms_hash) {
         return error(status, why);
     }
 
@@ -133,31 +132,34 @@ fn is(address: Address, caller: &str) -> bool {
     address.to_string().eq_ignore_ascii_case(caller)
 }
 
-/// Only the escrow's on-chain buyer may attach its terms.
-fn check_can_describe(caller: &str, buyer: Address) -> Result<(), (StatusCode, &'static str)> {
-    if buyer.is_zero() {
+fn check_can_describe(caller: &str, seller: Address) -> Result<(), (StatusCode, &'static str)> {
+    if seller.is_zero() {
         return Err((StatusCode::NOT_FOUND, "escrow does not exist"));
     }
-    if !is(buyer, caller) {
-        return Err((StatusCode::FORBIDDEN, "only the buyer can describe the escrow"));
+    if !is(seller, caller) {
+        return Err((StatusCode::FORBIDDEN, "only the seller can describe the offer"));
+    }
+    Ok(())
+}
+
+fn check_matches_terms(description: &str, terms_hash: B256) -> Result<(), (StatusCode, &'static str)> {
+    if keccak256(description.as_bytes()) != terms_hash {
+        return Err((StatusCode::BAD_REQUEST, "description does not match the terms hash in the contract"));
     }
     Ok(())
 }
 
 #[derive(Debug, PartialEq)]
 enum Reader {
-    /// Also gets the invite key, to build the link for the seller.
-    Buyer,
     Seller,
+    Buyer,
 }
 
-/// Who may read an escrow's terms from the list endpoint: its two parties.
-/// Anyone else (including a seller-to-be) needs the invite key instead.
 fn description_reader(caller: &str, buyer: Address, seller: Address) -> Option<Reader> {
-    if is(buyer, caller) {
-        Some(Reader::Buyer)
-    } else if !seller.is_zero() && is(seller, caller) {
+    if is(seller, caller) {
         Some(Reader::Seller)
+    } else if !buyer.is_zero() && is(buyer, caller) {
+        Some(Reader::Buyer)
     } else {
         None
     }
@@ -165,7 +167,6 @@ fn description_reader(caller: &str, buyer: Address, seller: Address) -> Option<R
 
 #[derive(Debug, Deserialize)]
 struct DescriptionsQuery {
-    /// Comma-separated escrow ids, e.g. `0,1,2`.
     ids: String,
 }
 
@@ -173,15 +174,10 @@ struct DescriptionsQuery {
 struct DescriptionResponse {
     escrow_id: i64,
     description: String,
-    /// Only for the buyer, who needs it to build the invite link.
     #[serde(skip_serializing_if = "Option::is_none")]
     invite_key: Option<String>,
 }
 
-/// `GET /api/escrows/descriptions?ids=0,1,2` — descriptions for the caller's
-/// own escrows (the wallet list). Rows where the caller is neither buyer nor
-/// seller on-chain are left out, so ids can't be enumerated to read other
-/// people's deals. Escrows without a description are absent too.
 async fn get_descriptions(
     claims: Claims,
     State(state): State<AppState>,
@@ -206,19 +202,19 @@ async fn get_descriptions(
         Err(e) => return internal_error(e),
     };
 
-    // ponytail: one RPC read per described escrow; fine for a wallet's own list.
     let mut visible = Vec::new();
+    // Only escrows where the caller is the buyer or the seller.
     for row in rows {
-        let (buyer, seller) =
-            match chain::escrow_parties(&state.rpc_url, state.escrow_contract, row.escrow_id as u64).await {
-                Ok(parties) => parties,
+        let onchain =
+            match chain::escrow_record(&state.rpc_url, state.escrow_contract, row.escrow_id as u64).await {
+                Ok(record) => record,
                 Err(e) => return internal_error(e),
             };
-        if let Some(reader) = description_reader(&caller, buyer, seller) {
+        if let Some(reader) = description_reader(&caller, onchain.buyer, onchain.seller) {
             visible.push(DescriptionResponse {
                 escrow_id: row.escrow_id,
                 description: row.description,
-                invite_key: (reader == Reader::Buyer).then_some(row.invite_key),
+                invite_key: (reader == Reader::Seller).then_some(row.invite_key),
             });
         }
     }
@@ -230,9 +226,7 @@ struct InviteQuery {
     key: String,
 }
 
-/// `GET /api/escrows/:id/description?key=…` — the terms for someone holding
-/// the invite link, before they are a party. A wrong key and a missing
-/// description both answer 404, so the endpoint reveals nothing without the key.
+// Wrong key and missing description both return 404.
 async fn get_invite_description(
     _claims: Claims,
     State(state): State<AppState>,
@@ -279,7 +273,6 @@ mod tests {
         assert!(validate_description("   ").is_err());
         assert!(validate_description(&"a".repeat(500)).is_ok());
         assert!(validate_description(&"a".repeat(501)).is_err());
-        // Counted in characters, not bytes: 500 Polish letters are fine.
         assert!(validate_description(&"ż".repeat(500)).is_ok());
     }
 
@@ -292,28 +285,37 @@ mod tests {
     }
 
     #[test]
-    fn only_the_buyer_can_describe() {
-        assert_eq!(check_can_describe(&lower(BUYER), BUYER), Ok(()));
-        // Checksummed and lowercase addresses are the same account.
-        assert_eq!(check_can_describe(&BUYER.to_string(), BUYER), Ok(()));
+    fn only_the_seller_can_describe() {
+        assert_eq!(check_can_describe(&lower(SELLER), SELLER), Ok(()));
+        assert_eq!(check_can_describe(&SELLER.to_string(), SELLER), Ok(()));
         assert_eq!(
-            check_can_describe(&lower(SELLER), BUYER).unwrap_err().0,
+            check_can_describe(&lower(BUYER), SELLER).unwrap_err().0,
             StatusCode::FORBIDDEN
         );
-        assert_eq!(check_can_describe(STRANGER, BUYER).unwrap_err().0, StatusCode::FORBIDDEN);
+        assert_eq!(check_can_describe(STRANGER, SELLER).unwrap_err().0, StatusCode::FORBIDDEN);
         assert_eq!(
-            check_can_describe(&lower(BUYER), Address::ZERO).unwrap_err().0,
+            check_can_describe(&lower(SELLER), Address::ZERO).unwrap_err().0,
             StatusCode::NOT_FOUND
         );
     }
 
     #[test]
-    fn only_parties_read_descriptions_and_only_the_buyer_gets_the_key() {
-        assert_eq!(description_reader(&lower(BUYER), BUYER, SELLER), Some(Reader::Buyer));
+    fn description_must_match_the_committed_hash() {
+        let terms = "MacBook Pro 14, used";
+        assert_eq!(check_matches_terms(terms, keccak256(terms.as_bytes())), Ok(()));
+        assert_eq!(
+            check_matches_terms("MacBook Pro 14, new", keccak256(terms.as_bytes())).unwrap_err().0,
+            StatusCode::BAD_REQUEST
+        );
+        assert!(check_matches_terms(terms, B256::ZERO).is_err());
+    }
+
+    #[test]
+    fn only_parties_read_descriptions_and_only_the_seller_gets_the_key() {
         assert_eq!(description_reader(&lower(SELLER), BUYER, SELLER), Some(Reader::Seller));
+        assert_eq!(description_reader(&lower(BUYER), BUYER, SELLER), Some(Reader::Buyer));
         assert_eq!(description_reader(STRANGER, BUYER, SELLER), None);
-        // Before anyone joins, the seller slot is zero; nobody matches it.
-        assert_eq!(description_reader(&lower(SELLER), BUYER, Address::ZERO), None);
-        assert_eq!(description_reader(&lower(Address::ZERO), BUYER, Address::ZERO), None);
+        assert_eq!(description_reader(&lower(BUYER), Address::ZERO, SELLER), None);
+        assert_eq!(description_reader(&lower(Address::ZERO), Address::ZERO, SELLER), None);
     }
 }

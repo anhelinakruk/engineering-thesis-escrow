@@ -2,9 +2,6 @@
 //  ReceiveView.swift
 //  escrow
 //
-//  Sheet from the wallet home for topping up the wallet: the address as a QR
-//  code and text, so another wallet (or a testnet faucet) can send ETH here.
-//
 
 import SwiftUI
 import CoreImage.CIFilterBuiltins
@@ -28,11 +25,10 @@ struct ReceiveView: View {
                         .background(.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
 
-                // One line, shrunk to fit: wrapping would let iOS hyphenate
-                // the address, and a hyphen in it reads as a different address.
                 Text(address)
                     .font(.callout.monospaced())
                     .foregroundStyle(.white)
+                    // one line, so iOS does not hyphenate the address
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .textSelection(.enabled)

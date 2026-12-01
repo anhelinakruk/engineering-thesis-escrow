@@ -22,6 +22,32 @@ final class escrowTests: XCTestCase {
         XCTAssertNil(Wei.from(eth: "-1"))
         XCTAssertNil(Wei.from(eth: "abc"))
         XCTAssertNil(Wei.from(eth: "0.0000000000000000001"))
+        // Decimal(string:) alone would accept these by parsing a prefix.
+        XCTAssertNil(Wei.from(eth: "0.5.1"))
+        XCTAssertNil(Wei.from(eth: "0,5,1"))
+        XCTAssertNil(Wei.from(eth: "12abc"))
+        XCTAssertNil(Wei.from(eth: "1e5"))
+        XCTAssertEqual(Wei.from(eth: ",5"), "500000000000000000")
+    }
+
+    func testTermsAreLimitedLikeTheServerCounts() {
+        let family = "👨‍👩‍👧" // one visible character, five Unicode scalars
+        let long = String(repeating: family, count: 101)
+        XCTAssertEqual(Terms.limited(long).unicodeScalars.count, 500)
+        XCTAssertEqual(Terms.limited("MacBook"), "MacBook")
+    }
+
+    func testArbiterMailNamesTheEscrow() {
+        let escrow = Escrow(id: 4, buyer: nil, seller: "0x1", amountWei: "1", state: .disputed,
+                            shipDeadline: nil, confirmDeadline: nil)
+        let url = escrow.arbiterMailURL
+        XCTAssertEqual(url?.scheme, "mailto")
+        XCTAssertTrue(url?.absoluteString.hasPrefix("mailto:\(AppConfig.arbiterEmail)?subject=Escrow") ?? false)
+        XCTAssertTrue(url?.absoluteString.contains("%234") ?? false)
+    }
+
+    func testPastedPhraseIsNormalized() {
+        XCTAssertEqual(AlloyWalletService.words(of: "  Apple\nbanana   CHERRY "), ["apple", "banana", "cherry"])
     }
 
     func testWeiToEth() {
@@ -59,8 +85,8 @@ final class escrowTests: XCTestCase {
     }
 
     func testInviteURLCarriesKey() {
-        var escrow = Escrow(id: 7, buyer: "0xabc", seller: nil, amountWei: "1",
-                            state: .funded, shipDeadline: nil, confirmDeadline: nil)
+        var escrow = Escrow(id: 7, buyer: nil, seller: "0xabc", amountWei: "1",
+                            state: .created, shipDeadline: nil, confirmDeadline: nil)
         XCTAssertEqual(escrow.inviteURL.absoluteString, "escrow://join/7")
 
         escrow.inviteKey = "qMJaOZ9PBqPgVj5j4"
@@ -68,5 +94,12 @@ final class escrowTests: XCTestCase {
         XCTAssertEqual(url.absoluteString, "escrow://join/7?k=qMJaOZ9PBqPgVj5j4")
         XCTAssertEqual(url.host, "join")
         XCTAssertEqual(url.lastPathComponent, "7")
+
+        // j: invite key the buyer pays with
+        escrow.joinKey = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d"
+        XCTAssertEqual(
+            escrow.inviteURL.absoluteString,
+            "escrow://join/7?k=qMJaOZ9PBqPgVj5j4&j=0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d"
+        )
     }
 }

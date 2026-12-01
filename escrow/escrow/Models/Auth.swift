@@ -2,19 +2,13 @@
 //  Auth.swift
 //  escrow
 //
-//  Models for Sign-In with Ethereum (SIWE). The wallet proves it controls an
-//  address by signing a message; the backend recovers the signer and issues a
-//  JWT. No password, no account — identity is just the address.
-//
 
 import Foundation
 
-/// `GET /api/auth/nonce`.
 struct NonceResponse: Decodable {
     let nonce: String
 }
 
-/// `POST /api/auth/verify`.
 struct AuthResponse: Decodable {
     let accessToken: String
     let userId: String
@@ -49,8 +43,6 @@ struct SIWEMessage {
     }
 }
 
-/// Reads the backend JWT's `exp` claim. No signature check: the server
-/// verifies tokens; the app only needs to know when to ask for a new one.
 enum JWT {
     static func expiry(of token: String) -> Date? {
         let parts = token.split(separator: ".")
@@ -66,7 +58,7 @@ enum JWT {
         return Date(timeIntervalSince1970: exp)
     }
 
-    /// True for an unreadable token or one that expires within `margin`.
+    // Only reads exp, the server checks the signature.
     static func needsRenewal(_ token: String, now: Date = .now, margin: TimeInterval = 60) -> Bool {
         guard let expiry = expiry(of: token) else { return true }
         return expiry.timeIntervalSince(now) < margin

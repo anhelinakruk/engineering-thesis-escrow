@@ -2,9 +2,6 @@
 //  HomeView.swift
 //  escrow
 //
-//  The wallet home: balance, address, and the list of escrow transactions
-//  split into active and history, all read from the chain.
-//
 
 import SwiftUI
 import UIKit
@@ -65,7 +62,7 @@ struct HomeView: View {
             Button {
                 showingNewTransaction = true
             } label: {
-                Label("New transaction", systemImage: "plus")
+                Label("New offer", systemImage: "plus")
                     .font(.headline)
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
@@ -83,8 +80,8 @@ struct HomeView: View {
             NewTransactionView()
         }
         .sheet(item: $vm.invite) { escrow in
-            JoinTransactionView(escrow: escrow, onJoin: {
-                if await vm.perform(.join, id: escrow.id) {
+            JoinTransactionView(escrow: escrow, onPay: {
+                if await vm.pay(escrow) {
                     vm.invite = nil
                 }
             })
@@ -161,7 +158,6 @@ struct HomeView: View {
         }
     }
 
-    /// Funds released by finished escrows sit in the contract until claimed.
     private var claimBanner: some View {
         HStack(spacing: 12) {
             Image(systemName: "lock.open.fill")
@@ -232,7 +228,7 @@ struct HomeView: View {
     // MARK: Transactions
 
     private var emptyState: some View {
-        Text(vm.isLoading ? "Loading…" : "No transactions yet. Create one and share the link with the seller.")
+        Text(vm.isLoading ? "Loading…" : "No transactions yet. Create an offer and share the link with the buyer.")
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity)
@@ -271,7 +267,7 @@ struct HomeView: View {
             AddressAvatar(address: counterparty)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(counterparty?.shortAddress ?? (tx.state == .funded ? "Waiting for seller" : "No seller joined"))
+                Text(counterparty?.shortAddress ?? (tx.state == .created ? "Waiting for a buyer" : "No buyer paid"))
                     .font(.headline)
                     .foregroundStyle(.white)
                 Text("\(tx.isBuyer(vm.myAddress) ? "Buying" : "Selling") · \(tx.description ?? "Escrow #\(tx.id)")")
