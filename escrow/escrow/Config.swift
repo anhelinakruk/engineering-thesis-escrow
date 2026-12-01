@@ -22,6 +22,8 @@ enum AppConfig {
 
     static let network: Network = .sepolia
 
+    static let arbiterEmail = "arbiter@escrow.example"
+
     static var chainId: Int {
         switch network {
         case .anvil: return 31337

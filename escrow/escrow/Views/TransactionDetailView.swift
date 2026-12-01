@@ -43,6 +43,9 @@ struct TransactionDetailView: View {
                 if let description = transaction.description {
                     descriptionSection(description)
                 }
+                if transaction.state == .disputed, let mail = transaction.arbiterMailURL {
+                    arbiterContact(mail)
+                }
             }
             .padding(.horizontal, 24)
             .padding(.top, 8)
@@ -241,6 +244,33 @@ struct TransactionDetailView: View {
         }
     }
 
+    private func arbiterContact(_ mail: URL) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            label("ARBITER")
+            Link(destination: mail) {
+                HStack(spacing: 12) {
+                    Image(systemName: "envelope")
+                        .font(.title3)
+                        .foregroundStyle(Color.brandTeal)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Contact the arbiter")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                        Text("\(AppConfig.arbiterEmail) · describe the problem, add photos")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(16)
+                .background(
+                    Color.white.opacity(0.04),
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                )
+            }
+        }
+    }
+
     private func descriptionSection(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             label("DESCRIPTION")
@@ -337,7 +367,7 @@ struct TransactionDetailView: View {
                                 icon: "arrow.uturn.backward.circle", isDestructive: true)
         case (.shipped, _):
             return DetailAction(action: .raiseDispute, title: "Report a dispute",
-                                confirmation: "The arbiter will decide who gets the funds.",
+                                confirmation: "The arbiter will decide who gets the funds. Then write to \(AppConfig.arbiterEmail) and describe what happened.",
                                 icon: "exclamationmark.triangle", isDestructive: true)
         default:
             return nil

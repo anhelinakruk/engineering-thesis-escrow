@@ -37,6 +37,15 @@ final class escrowTests: XCTestCase {
         XCTAssertEqual(Terms.limited("MacBook"), "MacBook")
     }
 
+    func testArbiterMailNamesTheEscrow() {
+        let escrow = Escrow(id: 4, buyer: nil, seller: "0x1", amountWei: "1", state: .disputed,
+                            shipDeadline: nil, confirmDeadline: nil)
+        let url = escrow.arbiterMailURL
+        XCTAssertEqual(url?.scheme, "mailto")
+        XCTAssertTrue(url?.absoluteString.hasPrefix("mailto:\(AppConfig.arbiterEmail)?subject=Escrow") ?? false)
+        XCTAssertTrue(url?.absoluteString.contains("%234") ?? false)
+    }
+
     func testPastedPhraseIsNormalized() {
         XCTAssertEqual(AlloyWalletService.words(of: "  Apple\nbanana   CHERRY "), ["apple", "banana", "cherry"])
     }

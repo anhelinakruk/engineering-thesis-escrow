@@ -81,6 +81,14 @@ extension Escrow {
         isBuyer(me) ? seller : buyer
     }
 
+    var arbiterMailURL: URL? {
+        var components = URLComponents()
+        components.scheme = "mailto"
+        components.path = AppConfig.arbiterEmail
+        components.queryItems = [URLQueryItem(name: "subject", value: "Escrow #\(id) – dispute")]
+        return components.url
+    }
+
     var inviteURL: URL {
         var components = URLComponents()
         components.scheme = "escrow"
