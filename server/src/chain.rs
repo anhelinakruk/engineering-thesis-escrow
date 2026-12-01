@@ -1,5 +1,5 @@
 use alloy::primitives::{Address, B256, U256};
-use alloy::providers::ProviderBuilder;
+use alloy::providers::{Provider, ProviderBuilder};
 use alloy::sol;
 use anyhow::Result;
 
@@ -30,4 +30,9 @@ pub async fn escrow_record(rpc_url: &str, contract: Address, id: u64) -> Result<
     let escrow = Escrow::new(contract, provider);
     let t = escrow.transactions(U256::from(id)).call().await?;
     Ok(OnChainEscrow { buyer: t.buyer, seller: t.seller, terms_hash: t.termsHash })
+}
+
+pub async fn chain_id(rpc_url: &str) -> Result<u64> {
+    let provider = ProviderBuilder::new().on_http(rpc_url.parse()?);
+    Ok(provider.get_chain_id().await?)
 }

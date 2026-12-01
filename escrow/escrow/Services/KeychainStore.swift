@@ -16,7 +16,8 @@ enum WalletKeychainKeys {
 struct KeychainStore {
     let service: String
 
-    func save(_ value: String, for key: String) {
+    @discardableResult
+    func save(_ value: String, for key: String) -> Bool {
         let data = Data(value.utf8)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -27,7 +28,7 @@ struct KeychainStore {
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
         ]
         SecItemDelete(query as CFDictionary)
-        SecItemAdd(query as CFDictionary, nil)
+        return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
     }
 
     func read(_ key: String) -> String? {

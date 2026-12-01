@@ -77,6 +77,9 @@ extension EscrowState {
 extension Escrow {
     func isBuyer(_ me: EthAddress) -> Bool { sameAddress(buyer, me) }
 
+    // An offer created with a description commits to its hash; zero means no description.
+    var hasTerms: Bool { !termsHash.isEmpty && termsHash.contains { $0 != "0" && $0 != "x" } }
+
     func counterparty(of me: EthAddress) -> EthAddress? {
         isBuyer(me) ? seller : buyer
     }

@@ -47,6 +47,7 @@ struct RootView: View {
         .task(id: vm.isUnlocked) { await vm.renewSessionIfExpired() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await vm.renewSessionIfExpired() } }
+            if phase == .background { vm.lock() }
         }
         .sheet(isPresented: signingPresented) {
             if let message = vm.pendingSIWEMessage {

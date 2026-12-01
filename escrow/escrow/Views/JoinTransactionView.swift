@@ -144,7 +144,7 @@ struct JoinTransactionView: View {
                     .font(.headline)
                     .foregroundStyle(Color.brandTeal)
             }
-            Text("Your payment is locked in a smart contract, not sent to the seller. It is released only when you confirm receipt. If the seller doesn't ship within 7 days, you can take it back.")
+            Text("Your payment is locked in a smart contract, not sent to the seller. If the seller doesn't ship within 7 days, you can take it back. After shipping you have 7 days to confirm receipt or report a problem; after that the seller can claim the funds.")
                 .font(.subheadline)
                 .foregroundStyle(.white)
         }

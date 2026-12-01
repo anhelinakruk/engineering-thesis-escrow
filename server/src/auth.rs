@@ -167,19 +167,22 @@ pub async fn verify_and_login(
     State(state): State<AppState>,
     Json(payload): Json<VerifySignatureRequest>,
 ) -> Result<(HeaderMap, Json<AuthResponse>), AppError> {
-    let nonce = extract_nonce(&payload.message)
-        .ok_or_else(|| anyhow::anyhow!("Nonce not found in message"))?;
+    let message: siwe::Message = payload
+        .message
+        .parse()
+        .map_err(|e| anyhow::anyhow!("Not a SIWE message: {e}"))?;
+    check_message(&message, &state.siwe_domain, state.chain_id).map_err(|why| anyhow::anyhow!(why))?;
 
     let signature = Signature::from_str(&payload.signature)
         .map_err(|_| anyhow::anyhow!("Invalid signature format"))?;
-
-    let recovered = signature
-        .recover_address_from_msg(&payload.message)
-        .map_err(|_| anyhow::anyhow!("Failed to recover address from signature"))?;
-
-    if recovered.to_string().to_lowercase() != payload.address.to_lowercase() {
+    let signature: [u8; 65] = signature.as_bytes();
+    message
+        .verify_eip191(&signature)
+        .map_err(|_| anyhow::anyhow!("Signature verification failed"))?;
+    if !siwe::eip55(&message.address).eq_ignore_ascii_case(&payload.address) {
         return Err(anyhow::anyhow!("Signature verification failed").into());
     }
+    let nonce = message.nonce.clone();
 
     // Nonce is consumed only after the signature is verified.
     state
@@ -223,20 +226,47 @@ pub async fn me(claims: Claims, State(state): State<AppState>) -> Response {
     }
 }
 
-fn extract_nonce(message: &str) -> Option<String> {
-    let marker = "Nonce: ";
-    if let Some(start) = message.find(marker) {
-        let nonce_part = &message[start + marker.len()..];
-        let nonce = nonce_part.split_whitespace().next()?;
-        Some(nonce.to_string())
-    } else {
-        None
+// ERC-4361: the message must be for this server, this chain and not expired.
+fn check_message(message: &siwe::Message, domain: &str, chain_id: u64) -> Result<(), &'static str> {
+    if message.domain.as_str() != domain {
+        return Err("SIWE message is for another domain");
     }
+    if message.chain_id != chain_id {
+        return Err("SIWE message is for another chain");
+    }
+    if !message.valid_now() {
+        return Err("SIWE message has expired");
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SIWE: &str = "127.0.0.1:3000 wants you to sign in with your Ethereum account:
+0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
+
+Sign in to Escrow
+
+URI: http://127.0.0.1:3000
+Version: 1
+Chain ID: 11155111
+Nonce: qMJaOZ9PBqPgVj5j4
+Issued At: 2026-12-01T10:00:00Z
+Expiration Time: 2999-01-01T00:00:00Z";
+
+    #[test]
+    fn siwe_message_must_match_domain_chain_and_time() {
+        let message: siwe::Message = SIWE.parse().unwrap();
+        assert!(check_message(&message, "127.0.0.1:3000", 11155111).is_ok());
+        assert!(check_message(&message, "evil.example", 11155111).is_err());
+        assert!(check_message(&message, "127.0.0.1:3000", 1).is_err());
+        let expired: siwe::Message = SIWE.replace("2999-01-01", "2020-01-01").parse().unwrap();
+        assert!(check_message(&expired, "127.0.0.1:3000", 11155111).is_err());
+        // Any signed text with a "Nonce:" line used to be enough.
+        assert!("Hello\nNonce: qMJaOZ9PBqPgVj5j4".parse::<siwe::Message>().is_err());
+    }
 
     #[test]
     fn jwt_secret_is_required() {

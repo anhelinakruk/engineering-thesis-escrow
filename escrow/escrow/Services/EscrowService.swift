@@ -216,7 +216,8 @@ private extension Escrow {
             state: EscrowState(info.state),
             shipDeadline: info.shipDeadline.map { Date(timeIntervalSince1970: TimeInterval($0)) },
             confirmDeadline: info.confirmDeadline.map { Date(timeIntervalSince1970: TimeInterval($0)) },
-            inviteSigner: info.inviteSigner
+            inviteSigner: info.inviteSigner,
+            termsHash: info.termsHash
         )
     }
 }

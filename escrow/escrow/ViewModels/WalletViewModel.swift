@@ -44,6 +44,10 @@ final class WalletViewModel: ObservableObject {
         isRestoring = false
     }
 
+    func lock() {
+        if hasWallet && biometrics.canAuthenticate { isUnlocked = false }
+    }
+
     func unlock() async {
         do {
             if try await biometrics.authenticate(reason: "Unlock your wallet") {

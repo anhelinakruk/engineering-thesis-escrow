@@ -46,6 +46,25 @@ final class escrowTests: XCTestCase {
         XCTAssertTrue(url?.absoluteString.contains("%234") ?? false)
     }
 
+    func testSIWEMessageHasTheFieldsTheServerChecks() {
+        let message = SIWEMessage(domain: "127.0.0.1:3000", address: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+                                  statement: "Sign in to Escrow", uri: "http://127.0.0.1:3000", version: "1",
+                                  chainId: 11155111, nonce: "qMJaOZ9PBqPgVj5j4",
+                                  issuedAt: Date(timeIntervalSince1970: 1_800_000_000)).format()
+        XCTAssertTrue(message.hasPrefix("127.0.0.1:3000 wants you to sign in"))
+        XCTAssertTrue(message.contains("Issued At: 2027-01-15T08:00:00Z"))
+        XCTAssertTrue(message.contains("Expiration Time: 2027-01-15T08:05:00Z"))
+    }
+
+    func testOfferWithTermsIsRecognised() {
+        var escrow = Escrow(id: 1, buyer: nil, seller: "0x1", amountWei: "1", state: .created,
+                            shipDeadline: nil, confirmDeadline: nil)
+        escrow.termsHash = "0x" + String(repeating: "0", count: 64)
+        XCTAssertFalse(escrow.hasTerms)
+        escrow.termsHash = "0x" + String(repeating: "0", count: 63) + "a"
+        XCTAssertTrue(escrow.hasTerms)
+    }
+
     func testPastedPhraseIsNormalized() {
         XCTAssertEqual(AlloyWalletService.words(of: "  Apple\nbanana   CHERRY "), ["apple", "banana", "cherry"])
     }
