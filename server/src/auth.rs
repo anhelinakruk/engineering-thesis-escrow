@@ -52,7 +52,6 @@ where
 pub enum AuthError {
     MissingCredentials,
     InvalidToken,
-    TokenExpired,
 }
 
 impl IntoResponse for AuthError {
@@ -62,7 +61,6 @@ impl IntoResponse for AuthError {
                 (StatusCode::UNAUTHORIZED, "Missing or invalid authorization credentials")
             }
             AuthError::InvalidToken => (StatusCode::UNAUTHORIZED, "Invalid token"),
-            AuthError::TokenExpired => (StatusCode::UNAUTHORIZED, "Token has expired"),
         };
         let body = ApiError {
             code: status.as_u16(),
