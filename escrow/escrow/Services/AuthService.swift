@@ -64,10 +64,4 @@ struct AuthService {
         // Offline is not a reason to ask for a new signature.
         return (try? await backend.isSessionValid(token: token)) ?? true
     }
-
-    @discardableResult
-    func login() async throws -> AuthResponse {
-        let message = try await prepareSIWEMessage()
-        return try await completeLogin(message: message)
-    }
 }
