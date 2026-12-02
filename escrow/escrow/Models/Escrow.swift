@@ -39,6 +39,7 @@ struct Escrow: Identifiable, Hashable {
     var description: String? = nil
     var inviteKey: String? = nil
     var inviteSigner: EthAddress = ""
+    var termsHash = ""
     var joinKey: String? = nil
 }
 

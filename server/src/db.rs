@@ -12,6 +12,8 @@ pub struct AppState {
     pub database: Arc<Surreal<Client>>,
     pub rpc_url: String,
     pub escrow_contract: Address,
+    pub siwe_domain: String,
+    pub chain_id: u64,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -50,7 +52,7 @@ impl AppState {
         let client = Surreal::new::<Ws>(address).await?;
         client.signin(Root { username, password }).await?;
         client.use_ns(namespace).use_db(database).await?;
-        Ok(AppState { database: Arc::new(client), rpc_url, escrow_contract })
+        Ok(AppState { database: Arc::new(client), rpc_url, escrow_contract, siwe_domain: String::new(), chain_id: 0 })
     }
 
     pub async fn get_user_address(&self, user_id: &str) -> Result<Option<String>> {

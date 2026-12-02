@@ -27,6 +27,9 @@ struct SIWEMessage {
     let version: String
     let chainId: Int
     let nonce: String
+    var issuedAt = Date()
+
+    private static let iso = ISO8601DateFormatter()
 
     func format() -> String {
         """
@@ -39,6 +42,8 @@ struct SIWEMessage {
         Version: \(version)
         Chain ID: \(chainId)
         Nonce: \(nonce)
+        Issued At: \(Self.iso.string(from: issuedAt))
+        Expiration Time: \(Self.iso.string(from: issuedAt.addingTimeInterval(5 * 60)))
         """
     }
 }

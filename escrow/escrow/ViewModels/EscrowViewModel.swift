@@ -77,6 +77,8 @@ final class EscrowViewModel: ObservableObject {
             errorMessage = "This is your own offer. Share the link with the buyer."
         } else if escrow.state != .created {
             errorMessage = "This offer is no longer available."
+        } else if escrow.description == nil && escrow.hasTerms {
+            errorMessage = "Couldn't load or verify this offer's terms. Check your connection and open the link again."
         } else if let joinKey, service.isInviteKey(joinKey, for: escrow) {
             escrow.joinKey = joinKey
             invite = escrow

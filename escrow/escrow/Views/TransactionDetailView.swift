@@ -318,7 +318,14 @@ struct TransactionDetailView: View {
         switch transaction.state {
         case .created: return "Offer published. Waiting for the buyer to pay."
         case .funded: return "The buyer paid. The funds are locked until the item arrives; the seller ships next."
-        case .shipped: return "The seller has shipped the item. Once it arrives, confirm receipt to release the funds."
+        case .shipped:
+            guard let deadline = transaction.confirmDeadline else {
+                return "The seller has shipped the item. Once it arrives, confirm receipt to release the funds."
+            }
+            let date = deadline.formatted(date: .abbreviated, time: .shortened)
+            return isBuyer
+                ? "The seller has shipped the item. Confirm receipt or report a problem by \(date); after that the seller can claim the funds."
+                : "Shipped. The buyer has until \(date) to confirm receipt or report a problem."
         case .completed: return "The deal is complete. The funds were released to the seller."
         case .refunded: return "The funds were returned to the buyer."
         case .disputed: return "A dispute is under review by the arbiter."

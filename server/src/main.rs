@@ -36,7 +36,7 @@ async fn main() {
         .parse()
         .expect("ESCROW_CONTRACT is not a valid address");
 
-    let app_state = AppState::new(
+    let mut app_state = AppState::new(
         &db_address,
         &user,
         &pass,
@@ -47,6 +47,11 @@ async fn main() {
     )
     .await
     .expect("Failed to connect to database");
+    app_state.siwe_domain =
+        std::env::var("SIWE_DOMAIN").unwrap_or_else(|_| "127.0.0.1:3000".to_string());
+    app_state.chain_id = chain::chain_id(&app_state.rpc_url)
+        .await
+        .expect("Failed to read the chain id from RPC_URL");
 
     let app = Router::new()
         .route("/health", get(health))

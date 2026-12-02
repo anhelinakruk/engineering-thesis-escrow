@@ -15,6 +15,7 @@ struct Mnemonic: Hashable {
 enum WalletError: Error, LocalizedError {
     case invalidPhrase
     case entropyFailure
+    case keychain
 
     var errorDescription: String? {
         switch self {
@@ -22,6 +23,8 @@ enum WalletError: Error, LocalizedError {
             return "That recovery phrase isn't valid. Check the words and spacing."
         case .entropyFailure:
             return "Couldn't generate secure randomness for the wallet."
+        case .keychain:
+            return "Couldn't save the wallet on this device. Try again."
         }
     }
 }
@@ -43,8 +46,7 @@ struct AlloyWalletService: WalletService {
         let phrase = try await generateMnemonic(bytes: Data(bytes))
         let address = try await deriveAddressFromMnemonic(mnemonic: phrase)
 
-        keychain.save(phrase, for: WalletKeychainKeys.mnemonic)
-        keychain.save(address, for: WalletKeychainKeys.address)
+        try store(phrase, address: address)
 
         return Mnemonic(words: phrase.split(separator: " ").map(String.init))
     }
@@ -68,7 +70,15 @@ struct AlloyWalletService: WalletService {
             throw WalletError.invalidPhrase
         }
 
-        keychain.save(normalized, for: WalletKeychainKeys.mnemonic)
-        keychain.save(address, for: WalletKeychainKeys.address)
+        try store(normalized, address: address)
+    }
+
+    private func store(_ phrase: String, address: String) throws {
+        guard keychain.save(phrase, for: WalletKeychainKeys.mnemonic),
+              keychain.save(address, for: WalletKeychainKeys.address)
+        else {
+            keychain.delete(WalletKeychainKeys.mnemonic)
+            throw WalletError.keychain
+        }
     }
 }

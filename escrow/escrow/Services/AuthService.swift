@@ -31,7 +31,7 @@ struct AuthService {
         }
         let nonce = try await backend.getNonce()
         return SIWEMessage(
-            domain: URL(string: AppConfig.backendBaseURL)?.host ?? "localhost",
+            domain: URL(string: AppConfig.backendBaseURL).map { "\($0.host ?? "localhost"):\($0.port ?? 80)" } ?? "localhost",
             address: address,
             statement: "Sign in to Escrow",
             uri: AppConfig.backendBaseURL,
@@ -53,7 +53,9 @@ struct AuthService {
             signature: signature,
             address: address
         )
-        keychain.save(auth.accessToken, for: WalletKeychainKeys.token)
+        guard keychain.save(auth.accessToken, for: WalletKeychainKeys.token) else {
+            throw WalletError.keychain
+        }
         return auth
     }
 
